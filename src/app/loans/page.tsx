@@ -602,9 +602,9 @@ export default function LoansPage() {
                           </p>
                         </div>
                         <div>
-                          <p style={{ color: "var(--ink-muted)" }}>Borrowed On</p>
-                          <p className="font-num font-semibold mt-0.5">
-                            {formatShortDate(s.loan.start_date)}
+                          <p style={{ color: "var(--ink-muted)" }}>Status</p>
+                          <p className="font-semibold mt-0.5">
+                            {s.isPaidOff ? "Settled" : "Pay Anytime"}
                           </p>
                         </div>
                       </>
@@ -935,20 +935,7 @@ export default function LoansPage() {
 
           {isFlexibleForm ? (
             <>
-              <div className="grid sm:grid-cols-3 gap-3">
-                <div className="flex flex-col gap-1.5">
-                  <label htmlFor={`${baseId}-start`} className="text-sm font-medium">
-                    Borrowed Date <span aria-hidden="true">*</span>
-                  </label>
-                  <input
-                    id={`${baseId}-start`}
-                    type="date"
-                    required
-                    value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
-                  />
-                </div>
-
+              <div className="grid sm:grid-cols-2 gap-3">
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor={`${baseId}-prepaid`} className="text-sm font-medium">
                     Already Repaid (₹)
@@ -1015,7 +1002,7 @@ export default function LoansPage() {
             </>
           ) : (
             <>
-              <div className="grid sm:grid-cols-3 gap-3">
+              <div className={`grid gap-3 ${isFriendsFamilyForm ? "sm:grid-cols-2" : "sm:grid-cols-3"}`}>
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor={`${baseId}-ten`} className="text-sm font-medium">
                     Tenure (Months) <span aria-hidden="true">*</span>
@@ -1032,18 +1019,20 @@ export default function LoansPage() {
                   />
                 </div>
 
-                <div className="flex flex-col gap-1.5">
-                  <label htmlFor={`${baseId}-start`} className="text-sm font-medium">
-                    Start Date <span aria-hidden="true">*</span>
-                  </label>
-                  <input
-                    id={`${baseId}-start`}
-                    type="date"
-                    required
-                    value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
-                  />
-                </div>
+                {!isFriendsFamilyForm && (
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor={`${baseId}-start`} className="text-sm font-medium">
+                      Start Date <span aria-hidden="true">*</span>
+                    </label>
+                    <input
+                      id={`${baseId}-start`}
+                      type="date"
+                      required
+                      value={startDate}
+                      onChange={(e) => setStartDate(e.target.value)}
+                    />
+                  </div>
+                )}
 
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor={`${baseId}-emiday`} className="text-sm font-medium">

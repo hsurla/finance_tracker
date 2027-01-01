@@ -1,0 +1,268 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+
+  &:has(> head > meta[name="color-scheme"][content="dark"]) {
+    color-scheme: dark;
+  }
+
+  &:has(> head > meta[name="color-scheme"][content="light"]) {
+    color-scheme: light;
+  }
+
+  /* Editorial Emerald & Warm Ivory Design Tokens */
+  --bg-canvas: light-dark(#f7f4ee, #0b1210);
+  --bg-surface: light-dark(#ffffff, #111c19);
+  --bg-surface-elevated: light-dark(#fdfbf7, #162420);
+  --bg-muted: light-dark(#f0eae0, #192924);
+  --bg-sidebar: light-dark(#0f3d2e, #091310);
+
+  --border-subtle: light-dark(#e5ddd0, #21342e);
+  --border-strong: light-dark(#cfc4b2, #324d44);
+
+  --ink-primary: light-dark(#13201c, #f3efe8);
+  --ink-secondary: light-dark(#4c5f58, #9ab0a7);
+  --ink-muted: light-dark(#74857e, #6d857c);
+
+  --brand-emerald: light-dark(#0f4c3a, #23a87f);
+  --brand-emerald-hover: light-dark(#0a3a2c, #2ec194);
+  --brand-emerald-soft: light-dark(#e4f2ed, #13342a);
+
+  --accent-gold: light-dark(#b58931, #dbb25e);
+  --accent-gold-soft: light-dark(#f9f1df, #2c2414);
+
+  --status-income: light-dark(#0f6b4e, #34d399);
+  --status-income-soft: light-dark(#e4f5ee, #113025);
+  --status-expense: light-dark(#b23b3b, #f07171);
+  --status-expense-soft: light-dark(#fcecec, #321818);
+  --status-transfer: light-dark(#3b678c, #7cb4e0);
+  --status-transfer-soft: light-dark(#e9f1f7, #152736);
+
+  --shadow-card: light-dark(
+    0 1px 2px rgba(15, 58, 44, 0.04), 0 8px 24px -12px rgba(15, 58, 44, 0.09),
+    0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 32px -12px rgba(0, 0, 0, 0.55)
+  );
+  --shadow-dialog: light-dark(
+    0 24px 64px -16px rgba(10, 34, 26, 0.28),
+    0 24px 64px -16px rgba(0, 0, 0, 0.72)
+  );
+
+  accent-color: var(--brand-emerald);
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  .font-editorial {
+    font-family: var(--font-editorial), Georgia, serif;
+  }
+
+  .font-num {
+    font-family: var(--font-mono), ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  input,
+  select,
+  textarea {
+    font: inherit;
+    font-size: max(0.95rem, 1em);
+    color: var(--ink-primary);
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 0.75rem;
+    min-height: 44px;
+    padding: 0.6rem 0.875rem;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+  }
+
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  button:focus-visible,
+  a:focus-visible {
+    outline: 2px solid var(--brand-emerald);
+    outline-offset: 2px;
+  }
+
+  input:user-invalid,
+  select:user-invalid,
+  textarea:user-invalid {
+    border-color: var(--status-expense);
+  }
+}
+
+/* Editorial card surface */
+.ledger-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 1rem;
+  box-shadow: var(--shadow-card);
+}
+
+.ledger-card-muted {
+  background-color: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 1rem;
+}
+
+/* Native <dialog> modal styling & scroll containment per modern web guidance */
+dialog.vl-dialog {
+  padding: 0;
+  margin: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 1.25rem;
+  background-color: var(--bg-surface);
+  color: var(--ink-primary);
+  box-shadow: var(--shadow-dialog);
+  width: min(94vw, 560px);
+  max-height: min(90dvh, 820px);
+  overflow: auto;
+}
+
+dialog.vl-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog.vl-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.vl-dialog::backdrop {
+  background: rgba(9, 24, 19, 0.56);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Responsive semantic data table with sticky header & container-query mobile stacking */
+.table-wrapper {
+  overflow: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+  border-radius: 0.875rem;
+}
+
+.vl-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.vl-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background-color: var(--bg-muted);
+}
+
+.vl-table th {
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  padding: 0.85rem 1rem;
+  text-align: left;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.vl-table td {
+  padding: 0.9rem 1rem;
+  border-bottom: 1px solid var(--border-subtle);
+  vertical-align: middle;
+}
+
+.vl-table tbody tr {
+  transition: background-color 140ms ease;
+}
+
+.vl-table tbody tr:hover {
+  background-color: var(--bg-surface-elevated);
+}
+
+@container (width < 660px) {
+  .vl-table,
+  .vl-table thead,
+  .vl-table tbody,
+  .vl-table tr,
+  .vl-table th,
+  .vl-table td {
+    display: block;
+  }
+
+  .vl-table thead {
+    display: none;
+  }
+
+  .vl-table tbody tr {
+    margin-block-end: 0.875rem;
+    border: 1px solid var(--border-subtle);
+    border-radius: 0.875rem;
+    background-color: var(--bg-surface);
+    overflow: hidden;
+  }
+
+  .vl-table tbody th {
+    background-color: var(--bg-muted);
+    font-size: 0.9rem;
+    text-transform: none;
+    letter-spacing: normal;
+    color: var(--ink-primary);
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .vl-table td {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.65rem 1rem;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .vl-table td:last-child {
+    border-bottom: none;
+  }
+
+  .vl-table td[data-label]::before {
+    content: attr(data-label);
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--ink-muted);
+  }
+}
+
+.visually-hidden {
+  position: absolute;
+  clip-path: inset(50%);
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  white-space: nowrap;
+}
+
+/* Subtle architectural grid background for editorial hero & auth panel */
+.bg-ledger-grid {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+  background-size: 32px 32px;
+}

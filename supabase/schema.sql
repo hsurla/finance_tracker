@@ -181,6 +181,7 @@ begin
     (new.id, 'Salary', 'income', 'briefcase', '#0F6B4E', true),
     (new.id, 'Freelance & Consulting', 'income', 'sparkles', '#2B7A63', true),
     (new.id, 'Investments & Dividends', 'income', 'trending-up', '#B58931', true),
+    (new.id, 'Rewards & Cashback', 'income', 'gift', '#D99B26', true),
     (new.id, 'Housing & Rent', 'expense', 'home', '#1B4D3E', true),
     (new.id, 'Loans & EMIs', 'expense', 'building-2', '#7B3F3F', true),
     (new.id, 'Groceries & Essentials', 'expense', 'shopping-basket', '#2D6A4F', true),

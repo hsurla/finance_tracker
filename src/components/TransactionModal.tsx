@@ -5,9 +5,22 @@ import Link from "next/link";
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Building2 } from "lucide-react";
 import { ModalDialog } from "@/components/ModalDialog";
 import { useFinance } from "@/context/FinanceContext";
+import { isCreditLikeAccount } from "@/lib/analytics";
 import { formatINR, formatINRCompact, getTodayISO, PAYMENT_METHODS } from "@/lib/format";
 import { computeLoanSummary, simulateLoanPrepayment } from "@/lib/loans";
-import type { Transaction, TransactionType } from "@/types/finance";
+import type { AccountWithBalance, Transaction, TransactionType } from "@/types/finance";
+
+function formatAccountOptionLabel(acc: AccountWithBalance): string {
+  if (isCreditLikeAccount(acc.type)) {
+    const due = acc.current_balance < 0 ? Math.abs(acc.current_balance) : 0;
+    if (acc.credit_limit && acc.credit_limit > 0) {
+      const avail = Math.max(0, acc.credit_limit - due);
+      return `${acc.name} — Avail ${formatINR(avail)} (Due ${formatINR(due)})`;
+    }
+    return `${acc.name} (Due ${formatINR(due)})`;
+  }
+  return `${acc.name} (${formatINR(acc.current_balance)})`;
+}
 
 type EntryMode = TransactionType | "loan_payment";
 type LoanPaymentKind = "emi" | "prepayment" | "full_closure";
@@ -562,7 +575,7 @@ export function TransactionModal({
             >
               {activeAccounts.map((acc) => (
                 <option key={acc.id} value={acc.id}>
-                  {acc.name} ({formatINR(acc.current_balance)})
+                  {formatAccountOptionLabel(acc)}
                 </option>
               ))}
             </select>
@@ -582,7 +595,7 @@ export function TransactionModal({
               >
                 {activeAccounts.map((acc) => (
                   <option key={acc.id} value={acc.id}>
-                    {acc.name} ({formatINR(acc.current_balance)})
+                    {formatAccountOptionLabel(acc)}
                   </option>
                 ))}
               </select>
@@ -618,25 +631,74 @@ export function TransactionModal({
               borderColor: "var(--border-subtle)",
             }}
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="truncate font-medium" style={{ color: "var(--ink-secondary)" }}>
-                {selectedAccount.name}
-              </span>
-              <span className="font-num font-semibold whitespace-nowrap">
-                {formatINR(selectedAccount.current_balance)} →{" "}
-                <span
-                  style={{
-                    color: mode === "income" ? "var(--status-income)" : "var(--ink-primary)",
-                  }}
-                >
-                  {formatINR(
-                    mode === "income"
-                      ? selectedAccount.current_balance + parsedPreviewAmount
-                      : selectedAccount.current_balance - parsedPreviewAmount
-                  )}
+            {isCreditLikeAccount(selectedAccount.type) && mode === "expense" ? (
+              (() => {
+                const currentDue =
+                  selectedAccount.current_balance < 0
+                    ? Math.abs(selectedAccount.current_balance)
+                    : 0;
+                const nextDue = currentDue + parsedPreviewAmount;
+                const limit =
+                  selectedAccount.credit_limit && selectedAccount.credit_limit > 0
+                    ? selectedAccount.credit_limit
+                    : null;
+                const currentAvail = limit !== null ? Math.max(0, limit - currentDue) : null;
+                const nextAvail = limit !== null ? limit - nextDue : null;
+                return (
+                  <>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate font-medium" style={{ color: "var(--ink-secondary)" }}>
+                        {selectedAccount.name} (Due)
+                      </span>
+                      <span className="font-num font-semibold whitespace-nowrap">
+                        {formatINR(currentDue)} →{" "}
+                        <span style={{ color: "var(--status-expense)" }}>
+                          {formatINR(nextDue)}
+                        </span>
+                      </span>
+                    </div>
+                    {limit !== null && currentAvail !== null && nextAvail !== null && (
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span style={{ color: "var(--ink-muted)" }}>Available Limit</span>
+                        <span className="font-num font-semibold whitespace-nowrap">
+                          {formatINR(currentAvail)} →{" "}
+                          <span
+                            style={{
+                              color:
+                                nextAvail < 0 ? "var(--status-expense)" : "var(--ink-primary)",
+                            }}
+                          >
+                            {nextAvail < 0
+                              ? `Over limit by ${formatINR(Math.abs(nextAvail))}`
+                              : formatINR(nextAvail)}
+                          </span>
+                        </span>
+                      </div>
+                    )}
+                  </>
+                );
+              })()
+            ) : (
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate font-medium" style={{ color: "var(--ink-secondary)" }}>
+                  {selectedAccount.name}
                 </span>
-              </span>
-            </div>
+                <span className="font-num font-semibold whitespace-nowrap">
+                  {formatINR(selectedAccount.current_balance)} →{" "}
+                  <span
+                    style={{
+                      color: mode === "income" ? "var(--status-income)" : "var(--ink-primary)",
+                    }}
+                  >
+                    {formatINR(
+                      mode === "income"
+                        ? selectedAccount.current_balance + parsedPreviewAmount
+                        : selectedAccount.current_balance - parsedPreviewAmount
+                    )}
+                  </span>
+                </span>
+              </div>
+            )}
 
             {mode === "transfer" &&
               selectedToAccount &&
@@ -644,13 +706,32 @@ export function TransactionModal({
                 <div className="flex items-center justify-between gap-2">
                   <span className="truncate font-medium" style={{ color: "var(--ink-secondary)" }}>
                     {selectedToAccount.name}
+                    {isCreditLikeAccount(selectedToAccount.type) ? " (Due)" : ""}
                   </span>
-                  <span className="font-num font-semibold whitespace-nowrap">
-                    {formatINR(selectedToAccount.current_balance)} →{" "}
-                    <span style={{ color: "var(--status-income)" }}>
-                      {formatINR(selectedToAccount.current_balance + parsedPreviewAmount)}
+                  {isCreditLikeAccount(selectedToAccount.type) ? (
+                    (() => {
+                      const prevDue =
+                        selectedToAccount.current_balance < 0
+                          ? Math.abs(selectedToAccount.current_balance)
+                          : 0;
+                      const nextDue = Math.max(0, prevDue - parsedPreviewAmount);
+                      return (
+                        <span className="font-num font-semibold whitespace-nowrap">
+                          {formatINR(prevDue)} →{" "}
+                          <span style={{ color: "var(--status-income)" }}>
+                            {nextDue <= 0.01 ? "₹0 (Paid Off)" : formatINR(nextDue)}
+                          </span>
+                        </span>
+                      );
+                    })()
+                  ) : (
+                    <span className="font-num font-semibold whitespace-nowrap">
+                      {formatINR(selectedToAccount.current_balance)} →{" "}
+                      <span style={{ color: "var(--status-income)" }}>
+                        {formatINR(selectedToAccount.current_balance + parsedPreviewAmount)}
+                      </span>
                     </span>
-                  </span>
+                  )}
                 </div>
               )}
 

@@ -42,6 +42,7 @@ export default function LoansPage() {
     deleteLoan,
     logLoanEmiPayment,
     recordLoanPrepayment,
+    closeLoanFull,
   } = useFinance();
   const baseId = useId();
 
@@ -252,6 +253,20 @@ export default function LoansPage() {
       `Recorded ${formatINR(prepaymentSim.extraAmount)} prepayment toward ${inspectedSummary.loan.name}!`
     );
     setTimeout(() => setToast(null), 4500);
+    setInspectLoanId(null);
+  }
+
+  async function handleFullClosure() {
+    if (!inspectedSummary || inspectedSummary.isPaidOff) return;
+    await closeLoanFull(
+      inspectedSummary.loan,
+      inspectedSummary.remainingPrincipal,
+      alsoLogExpense
+    );
+    setToast(
+      `Closed ${inspectedSummary.loan.name} in full (${formatINR(inspectedSummary.remainingPrincipal)}) — saved ${formatINR(inspectedSummary.remainingInterest)} in future interest!`
+    );
+    setTimeout(() => setToast(null), 5000);
     setInspectLoanId(null);
   }
 
@@ -999,15 +1014,30 @@ export default function LoansPage() {
                         bank account
                       </label>
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleApplyPrepayment}
-                      className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[40px] rounded-xl text-xs font-semibold text-white cursor-pointer shrink-0"
-                      style={{ backgroundColor: "var(--brand-emerald)" }}
-                    >
-                      <Sparkles className="w-3.5 h-3.5 text-[#E3BC6B]" />
-                      Record Prepayment
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={handleApplyPrepayment}
+                        className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[40px] rounded-xl text-xs font-semibold text-white cursor-pointer"
+                        style={{ backgroundColor: "var(--brand-emerald)" }}
+                      >
+                        <Sparkles className="w-3.5 h-3.5 text-[#E3BC6B]" />
+                        Record Prepayment
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleFullClosure}
+                        className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[40px] rounded-xl text-xs font-semibold border cursor-pointer"
+                        style={{
+                          borderColor: "var(--accent-gold)",
+                          backgroundColor: "var(--accent-gold-soft)",
+                          color: "var(--ink-primary)",
+                        }}
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" style={{ color: "var(--accent-gold)" }} />
+                        Full Closure ({formatINRCompact(inspectedSummary.remainingPrincipal)})
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>

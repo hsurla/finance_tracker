@@ -10,7 +10,7 @@ import { computeLoanSummary, simulateLoanPrepayment } from "@/lib/loans";
 import type { Transaction, TransactionType } from "@/types/finance";
 
 type EntryMode = TransactionType | "loan_payment";
-type LoanPaymentKind = "emi" | "prepayment";
+type LoanPaymentKind = "emi" | "prepayment" | "full_closure";
 
 interface TransactionModalProps {
   open: boolean;
@@ -41,6 +41,7 @@ export function TransactionModal({
     updateTransaction,
     logLoanEmiPayment,
     recordLoanPrepayment,
+    closeLoanFull,
   } = useFinance();
   const baseId = useId();
 
@@ -159,7 +160,7 @@ export function TransactionModal({
     }
   }, [mode, filteredCategories, categoryId]);
 
-  // Auto-populate amount, linked account & merchant when picking a loan or EMI/Prepay kind
+  // Auto-populate amount, linked account & merchant when picking a loan or EMI/Prepay/Closure kind
   useEffect(() => {
     if (mode !== "loan_payment" || !selectedLoanSummary) return;
     if (selectedLoanSummary.loan.linked_account_id) {
@@ -169,6 +170,10 @@ export function TransactionModal({
       setAmount(String(selectedLoanSummary.monthlyEmi));
       setMerchant(`${selectedLoanSummary.loan.name} — Monthly EMI`);
       setPaymentMethod("Auto-Debit / NACH");
+    } else if (loanPaymentKind === "full_closure") {
+      setAmount(String(selectedLoanSummary.remainingPrincipal));
+      setMerchant(`${selectedLoanSummary.loan.name} — Full Loan Closure`);
+      setPaymentMethod("Bank Transfer (NEFT/IMPS)");
     } else {
       setMerchant(`${selectedLoanSummary.loan.name} — Principal Prepayment`);
       setPaymentMethod("Bank Transfer (NEFT/IMPS)");
@@ -200,6 +205,14 @@ export function TransactionModal({
           await logLoanEmiPayment(selectedLoanSummary.loan, {
             accountId,
             amount: parsedAmount,
+            occurredOn,
+            merchant,
+            paymentMethod,
+            notes,
+          });
+        } else if (loanPaymentKind === "full_closure") {
+          await closeLoanFull(selectedLoanSummary.loan, parsedAmount, true, {
+            accountId,
             occurredOn,
             merchant,
             paymentMethod,
@@ -371,11 +384,12 @@ export function TransactionModal({
                   <legend className="text-xs font-semibold uppercase tracking-wider mb-1.5" style={{ color: "var(--ink-muted)" }}>
                     Loan Payment Type
                   </legend>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-3 gap-2">
                     {(
                       [
                         { value: "emi", label: "Monthly EMI" },
-                        { value: "prepayment", label: "Principal Prepayment" },
+                        { value: "prepayment", label: "Prepayment" },
+                        { value: "full_closure", label: "Full Closure" },
                       ] as const
                     ).map((k) => {
                       const id = `${baseId}-lkind-${k.value}`;
@@ -601,18 +615,31 @@ export function TransactionModal({
                   <span className="font-num font-semibold whitespace-nowrap">
                     {formatINR(selectedLoanSummary.remainingPrincipal)} →{" "}
                     <span style={{ color: "var(--status-income)" }}>
-                      {formatINR(
-                        loanPaymentKind === "emi"
-                          ? (loanEmiAfterSummary?.remainingPrincipal ??
-                              selectedLoanSummary.remainingPrincipal)
-                          : Math.max(
-                              0,
-                              selectedLoanSummary.remainingPrincipal - parsedPreviewAmount
-                            )
-                      )}
+                      {loanPaymentKind === "full_closure"
+                        ? "₹0 (Closed)"
+                        : formatINR(
+                            loanPaymentKind === "emi"
+                              ? (loanEmiAfterSummary?.remainingPrincipal ??
+                                  selectedLoanSummary.remainingPrincipal)
+                              : Math.max(
+                                  0,
+                                  selectedLoanSummary.remainingPrincipal - parsedPreviewAmount
+                                )
+                          )}
                     </span>
                   </span>
                 </div>
+                {loanPaymentKind === "full_closure" && selectedLoanSummary.remainingInterest > 0 && (
+                  <p className="text-[11px] font-medium" style={{ color: "var(--status-income)" }}>
+                    Closes loan completely — saves ~
+                    <strong className="font-num">
+                      {formatINR(selectedLoanSummary.remainingInterest)}
+                    </strong>{" "}
+                    in future interest and eliminates{" "}
+                    <strong className="font-num">{selectedLoanSummary.remainingMonths}</strong>{" "}
+                    remaining EMI{selectedLoanSummary.remainingMonths === 1 ? "" : "s"}.
+                  </p>
+                )}
                 {loanPrepaySim && loanPrepaySim.interestSaved > 0 && (
                   <p className="text-[11px] font-medium" style={{ color: "var(--status-income)" }}>
                     Saves ~<strong className="font-num">{formatINR(loanPrepaySim.interestSaved)}</strong>{" "}
@@ -699,6 +726,8 @@ export function TransactionModal({
               : mode === "loan_payment"
               ? loanPaymentKind === "emi"
                 ? "Log Loan EMI"
+                : loanPaymentKind === "full_closure"
+                ? "Close Loan in Full"
                 : "Record Prepayment"
               : "Save Entry"}
           </button>

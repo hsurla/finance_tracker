@@ -104,6 +104,18 @@ interface FinanceContextValue {
       notes?: string;
     }
   ) => Promise<void>;
+  closeLoanFull: (
+    loan: Loan,
+    payoffAmount: number,
+    alsoLogExpense: boolean,
+    options?: {
+      accountId?: string;
+      occurredOn?: string;
+      merchant?: string;
+      paymentMethod?: string;
+      notes?: string;
+    }
+  ) => Promise<void>;
 }
 
 const FinanceContext = createContext<FinanceContextValue | null>(null);
@@ -1241,6 +1253,60 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     [dataset?.accounts, dataset?.categories, addTransaction, updateLoan]
   );
 
+  const closeLoanFull = useCallback(
+    async (
+      loan: Loan,
+      payoffAmount: number,
+      alsoLogExpense: boolean,
+      options?: {
+        accountId?: string;
+        occurredOn?: string;
+        merchant?: string;
+        paymentMethod?: string;
+        notes?: string;
+      }
+    ) => {
+      const currentSummary = computeLoanSummary(loan);
+      const cleanPayoff = Math.max(
+        0,
+        Math.round((payoffAmount > 0 ? payoffAmount : currentSummary.remainingPrincipal) * 100) /
+          100
+      );
+
+      if (alsoLogExpense && cleanPayoff > 0) {
+        const payAccountId =
+          options?.accountId ||
+          loan.linked_account_id ||
+          dataset?.accounts.find((a) => !a.is_archived && a.type === "bank")?.id ||
+          dataset?.accounts.find((a) => !a.is_archived)?.id;
+        const fallbackCat = dataset?.categories.find((c) => c.type === "expense");
+        if (payAccountId) {
+          await addTransaction({
+            account_id: payAccountId,
+            transfer_to_account_id: null,
+            category_id: fallbackCat?.id ?? null,
+            type: "expense",
+            amount: cleanPayoff,
+            occurred_on: options?.occurredOn || getTodayISO(),
+            merchant: options?.merchant?.trim() || `${loan.name} — Full Loan Closure`,
+            notes:
+              options?.notes?.trim() ||
+              `Full foreclosure / closure with ${loan.lender || "Lender"}`,
+            payment_method: options?.paymentMethod || "Bank Transfer (NEFT/IMPS)",
+          });
+        }
+      }
+
+      const finalPrepay =
+        Math.round((loan.prepayments_made + currentSummary.remainingPrincipal) * 100) / 100;
+      await updateLoan(loan.id, {
+        prepayments_made: finalPrepay,
+        is_closed: true,
+      });
+    },
+    [dataset?.accounts, dataset?.categories, addTransaction, updateLoan]
+  );
+
   const accounts = dataset?.accounts ?? [];
   const categories = dataset?.categories ?? [];
   const transactions = dataset?.transactions ?? [];
@@ -1302,6 +1368,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       deleteLoan,
       logLoanEmiPayment,
       recordLoanPrepayment,
+      closeLoanFull,
     }),
     [
       mode,
@@ -1350,6 +1417,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       deleteLoan,
       logLoanEmiPayment,
       recordLoanPrepayment,
+      closeLoanFull,
     ]
   );
 

@@ -303,6 +303,47 @@ export function createDemoDataset(): FinanceDataset {
     },
   ];
 
+  const loans = [
+    {
+      id: "loan-home-1",
+      user_id: userId,
+      name: "Prestige Apartment Home Loan",
+      lender: "HDFC Bank",
+      loan_type: "home" as const,
+      principal_amount: 4500000,
+      interest_rate: 8.55,
+      tenure_months: 240,
+      start_date: dateInOffsetMonth(-28, 5),
+      emi_day: 5,
+      emis_paid: 28,
+      prepayments_made: 150000,
+      linked_account_id: "acc-hdfc",
+      color: "#0F4C3A",
+      notes: "Floating repo-linked home loan; annual prepayment target ₹1.5L",
+      is_closed: false,
+      created_at: nowIso,
+    },
+    {
+      id: "loan-car-1",
+      user_id: userId,
+      name: "Honda Elevate Car Loan",
+      lender: "SBI Auto Finance",
+      loan_type: "car" as const,
+      principal_amount: 950000,
+      interest_rate: 9.1,
+      tenure_months: 60,
+      start_date: dateInOffsetMonth(-18, 10),
+      emi_day: 10,
+      emis_paid: 18,
+      prepayments_made: 0,
+      linked_account_id: "acc-hdfc",
+      color: "#B58931",
+      notes: "Zero foreclosure penalty after 24 months",
+      is_closed: false,
+      created_at: nowIso,
+    },
+  ];
+
   return {
     profile: {
       id: userId,
@@ -318,5 +359,6 @@ export function createDemoDataset(): FinanceDataset {
     budgets,
     recurringRules,
     goals,
+    loans,
   };
 }

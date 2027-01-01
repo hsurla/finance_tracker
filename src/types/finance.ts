@@ -11,6 +11,15 @@ export type TransactionType = "income" | "expense" | "transfer";
 
 export type RecurringCadence = "weekly" | "monthly" | "yearly";
 
+export type LoanType =
+  | "home"
+  | "car"
+  | "personal"
+  | "education"
+  | "gold"
+  | "credit_emi"
+  | "other";
+
 export interface UserProfile {
   id: string;
   full_name: string;
@@ -99,6 +108,26 @@ export interface SavingsGoal {
   created_at: string;
 }
 
+export interface Loan {
+  id: string;
+  user_id: string;
+  name: string;
+  lender: string;
+  loan_type: LoanType;
+  principal_amount: number;
+  interest_rate: number; // Annual % p.a.
+  tenure_months: number;
+  start_date: string; // YYYY-MM-DD
+  emi_day: number; // 1..31
+  emis_paid: number;
+  prepayments_made: number;
+  linked_account_id: string | null;
+  color: string;
+  notes: string;
+  is_closed: boolean;
+  created_at: string;
+}
+
 export interface AccountWithBalance extends Account {
   current_balance: number;
   inflow: number;
@@ -113,6 +142,7 @@ export interface FinanceDataset {
   budgets: Budget[];
   recurringRules: RecurringRule[];
   goals: SavingsGoal[];
+  loans: Loan[];
 }
 
 export interface ReportConfig {
@@ -129,5 +159,6 @@ export interface ReportConfig {
   includeCategories: boolean;
   includeBudgets: boolean;
   includeGoals: boolean;
+  includeLoans: boolean;
   includeTransactions: boolean;
 }

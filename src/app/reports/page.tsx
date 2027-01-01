@@ -20,6 +20,7 @@ import {
   computeNetWorth,
 } from "@/lib/analytics";
 import { exportTransactionsToCSV } from "@/lib/csv";
+import { computeLoanSummary } from "@/lib/loans";
 import {
   ACCOUNT_TYPE_LABELS,
   formatINR,
@@ -73,7 +74,7 @@ function getPresetBounds(preset: PeriodPreset): { start: string; end: string; su
 }
 
 export default function ReportsPage() {
-  const { profile, accounts, accountsWithBalances, categories, transactions, budgets, goals } =
+  const { profile, accounts, accountsWithBalances, categories, transactions, budgets, goals, loans } =
     useFinance();
   const baseId = useId();
 
@@ -94,6 +95,7 @@ export default function ReportsPage() {
     includeCategories: true,
     includeBudgets: true,
     includeGoals: true,
+    includeLoans: true,
     includeTransactions: true,
   });
 
@@ -197,6 +199,8 @@ export default function ReportsPage() {
     [goals, accountsWithBalances]
   );
 
+  const loanSummaries = useMemo(() => loans.map((l) => computeLoanSummary(l)), [loans]);
+
   const referenceId = useMemo(() => {
     const stamp = config.endDate.replace(/-/g, "");
     return `VL-${stamp}-${String(filteredTransactions.length).padStart(3, "0")}`;
@@ -232,6 +236,7 @@ export default function ReportsPage() {
           categoryBreakdown={categoryBreakdown}
           budgetStatuses={budgetStatuses}
           goalProgress={goalProgress}
+          loanSummaries={loanSummaries}
           transactions={filteredTransactions}
           categories={categories}
         />
@@ -481,6 +486,7 @@ export default function ReportsPage() {
                     { key: "includeCategories", label: "Category Spending Breakdown" },
                     { key: "includeBudgets", label: "Monthly Budget Scorecard" },
                     { key: "includeGoals", label: "Savings Goals & Milestones" },
+                    { key: "includeLoans", label: "Loans & EMI Obligations" },
                     { key: "includeTransactions", label: "Full Itemized Transaction Ledger" },
                   ] as const
                 ).map((item) => {
@@ -887,6 +893,52 @@ export default function ReportsPage() {
                             : ""}
                         </span>
                       </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Preview Section 5C: Loans & EMI Obligations */}
+            {config.includeLoans && loanSummaries.length > 0 && (
+              <div>
+                <div className="flex items-center justify-between pb-1.5 mb-3 border-b border-[#E2DACB]">
+                  <h3 className="font-editorial text-base font-bold text-[#0E3B2D]">
+                    Loans &amp; EMI Obligations
+                  </h3>
+                  <span className="text-[10px] uppercase tracking-widest text-[#73857E]">
+                    Separate from Liquid Net Worth
+                  </span>
+                </div>
+                <div className="rounded-lg border border-[#E2DACB] overflow-hidden text-xs">
+                  <div className="grid grid-cols-12 bg-[#0E3B2D] text-white px-3 py-2 font-semibold uppercase text-[10px] tracking-wider">
+                    <span className="col-span-5">Loan &amp; Lender</span>
+                    <span className="col-span-2 text-right">Rate</span>
+                    <span className="col-span-2 text-right">EMI/mo</span>
+                    <span className="col-span-3 text-right">Remaining</span>
+                  </div>
+                  {loanSummaries.map((s, idx) => (
+                    <div
+                      key={s.loan.id}
+                      className={`grid grid-cols-12 px-3 py-2 border-t border-[#EFEAE0] items-center ${
+                        idx % 2 === 1 ? "bg-[#FAF8F3]" : ""
+                      }`}
+                    >
+                      <div className="col-span-5 pr-2 truncate">
+                        <p className="font-semibold truncate">{s.loan.name}</p>
+                        <p className="text-[10px] text-[#73857E]">
+                          {s.loan.lender} · {s.remainingMonths}m left
+                        </p>
+                      </div>
+                      <span className="col-span-2 text-right font-num text-[#4B5D56]">
+                        {s.loan.interest_rate}%
+                      </span>
+                      <span className="col-span-2 text-right font-num font-semibold">
+                        {formatINR(s.monthlyEmi)}
+                      </span>
+                      <span className="col-span-3 text-right font-num font-bold text-[#B23B3B]">
+                        {formatINR(s.remainingPrincipal)}
+                      </span>
                     </div>
                   ))}
                 </div>

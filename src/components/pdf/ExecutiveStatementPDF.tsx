@@ -23,6 +23,8 @@ import type {
   GoalProgressItem,
   MonthlyCashflowPoint,
 } from "@/lib/analytics";
+import type { LoanSummary } from "@/lib/loans";
+import { LOAN_TYPE_LABELS } from "@/lib/loans";
 import { ACCOUNT_TYPE_LABELS, formatINR, formatINRCompact, formatShortDate } from "@/lib/format";
 
 let fontsRegistered = false;
@@ -423,6 +425,7 @@ export interface ExecutiveStatementProps {
   categoryBreakdown: CategoryBreakdownItem[];
   budgetStatuses: BudgetStatusItem[];
   goalProgress: GoalProgressItem[];
+  loanSummaries: LoanSummary[];
   transactions: Transaction[];
   categories: Category[];
 }
@@ -438,6 +441,7 @@ export function ExecutiveStatementPDF({
   categoryBreakdown,
   budgetStatuses,
   goalProgress,
+  loanSummaries,
   transactions,
   categories,
 }: ExecutiveStatementProps) {
@@ -926,6 +930,87 @@ export function ExecutiveStatementPDF({
                   </View>
                 </View>
               ))}
+            </View>
+          </View>
+        )}
+
+        {/* Section 5C: Active Loans & EMI Schedule (TSK-65, separate from liquid net worth) */}
+        {config.includeLoans && loanSummaries.length > 0 && (
+          <View wrap={false}>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Loans &amp; EMI Obligations</Text>
+              <Text style={styles.sectionMeta}>Tracked Separately from Liquid Net Worth</Text>
+            </View>
+            <View style={styles.table}>
+              <View style={styles.tableHeadRow}>
+                <Text style={[styles.tableHeadCell, { width: "30%" }]}>Loan &amp; Lender</Text>
+                <Text style={[styles.tableHeadCell, { width: "16%", textAlign: "right" }]}>
+                  Rate / Left
+                </Text>
+                <Text style={[styles.tableHeadCell, { width: "18%", textAlign: "right" }]}>
+                  Monthly EMI
+                </Text>
+                <Text style={[styles.tableHeadCell, { width: "20%", textAlign: "right" }]}>
+                  Remaining Prin.
+                </Text>
+                <Text style={[styles.tableHeadCell, { width: "16%", textAlign: "right" }]}>
+                  Repaid
+                </Text>
+              </View>
+              {loanSummaries.map((s, idx) => (
+                <View
+                  key={s.loan.id}
+                  style={[styles.tableRow, idx % 2 === 1 ? styles.tableRowAlt : {}]}
+                >
+                  <View style={{ width: "30%" }}>
+                    <Text style={{ fontWeight: 600, fontSize: 8.1 }}>{s.loan.name}</Text>
+                    <Text style={{ fontSize: 6.7, color: COLORS.inkMuted }}>
+                      {s.loan.lender || LOAN_TYPE_LABELS[s.loan.loan_type]}
+                    </Text>
+                  </View>
+                  <Text style={{ width: "16%", textAlign: "right", fontSize: 7.7, color: COLORS.inkSecondary }}>
+                    {s.loan.interest_rate}% · {s.remainingMonths}m
+                  </Text>
+                  <Text style={{ width: "18%", textAlign: "right", fontSize: 7.9, fontWeight: 600 }}>
+                    {formatINR(s.monthlyEmi)}
+                  </Text>
+                  <Text style={{ width: "20%", textAlign: "right", fontSize: 8, fontWeight: 700, color: COLORS.expense }}>
+                    {formatINR(s.remainingPrincipal)}
+                  </Text>
+                  <View style={{ width: "16%", alignItems: "flex-end" }}>
+                    <Text
+                      style={[
+                        styles.badge,
+                        {
+                          backgroundColor: s.isPaidOff ? COLORS.emeraldSoft : COLORS.goldSoft,
+                          color: s.isPaidOff ? COLORS.income : COLORS.gold,
+                        },
+                      ]}
+                    >
+                      {s.payoffProgressPct.toFixed(0)}%
+                    </Text>
+                  </View>
+                </View>
+              ))}
+              <View style={styles.tableFootRow}>
+                <Text style={{ width: "46%", fontWeight: 700, fontSize: 8.1, color: COLORS.emeraldDark }}>
+                  Total Active EMI &amp; Remaining Principal
+                </Text>
+                <Text style={{ width: "18%", textAlign: "right", fontWeight: 700, fontSize: 8.1, color: COLORS.ink }}>
+                  {formatINR(
+                    loanSummaries.filter((l) => !l.isPaidOff).reduce((a, b) => a + b.monthlyEmi, 0)
+                  )}
+                  /mo
+                </Text>
+                <Text style={{ width: "20%", textAlign: "right", fontWeight: 700, fontSize: 8.4, color: COLORS.expense }}>
+                  {formatINR(
+                    loanSummaries
+                      .filter((l) => !l.isPaidOff)
+                      .reduce((a, b) => a + b.remainingPrincipal, 0)
+                  )}
+                </Text>
+                <Text style={{ width: "16%" }} />
+              </View>
             </View>
           </View>
         )}

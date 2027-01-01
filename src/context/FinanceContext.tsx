@@ -14,6 +14,7 @@ import type {
   Budget,
   Category,
   FinanceDataset,
+  Loan,
   RecurringRule,
   SavingsGoal,
   Transaction,
@@ -21,6 +22,8 @@ import type {
 } from "@/types/finance";
 import { advanceDueDate, computeAccountsWithBalances } from "@/lib/analytics";
 import { createDemoDataset } from "@/lib/demo-data";
+import { getTodayISO } from "@/lib/format";
+import { computeLoanSummary } from "@/lib/loans";
 import { getSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase/client";
 
 const DEMO_STORAGE_KEY = "verdant_ledger_demo_v2";
@@ -41,6 +44,7 @@ interface FinanceContextValue {
   budgets: Budget[];
   recurringRules: RecurringRule[];
   goals: SavingsGoal[];
+  loans: Loan[];
   // Auth
   signIn: (email: string, password: string) => Promise<{ error?: string }>;
   signUp: (fullName: string, email: string, password: string) => Promise<{ error?: string; message?: string }>;
@@ -73,6 +77,12 @@ interface FinanceContextValue {
   updateGoal: (id: string, patch: Partial<SavingsGoal>) => Promise<void>;
   deleteGoal: (id: string) => Promise<void>;
   contributeToGoal: (id: string, deltaAmount: number) => Promise<void>;
+  // Loans & EMIs (TSK-65)
+  addLoan: (input: Omit<Loan, "id" | "user_id" | "created_at">) => Promise<void>;
+  updateLoan: (id: string, patch: Partial<Loan>) => Promise<void>;
+  deleteLoan: (id: string) => Promise<void>;
+  logLoanEmiPayment: (loan: Loan) => Promise<void>;
+  recordLoanPrepayment: (loan: Loan, extraAmount: number, alsoLogExpense: boolean) => Promise<void>;
 }
 
 const FinanceContext = createContext<FinanceContextValue | null>(null);
@@ -99,6 +109,7 @@ function loadDemoFromStorage(): FinanceDataset {
           budgets: parsed.budgets ?? [],
           recurringRules: parsed.recurringRules ?? fallback.recurringRules,
           goals: parsed.goals ?? fallback.goals,
+          loans: parsed.loans ?? fallback.loans,
         };
       }
     }
@@ -145,6 +156,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         budgetsRes,
         recurringRes,
         goalsRes,
+        loansRes,
       ] = await Promise.all([
         supabase.from("profiles").select("*").eq("id", userId).maybeSingle(),
         supabase.from("accounts").select("*").order("created_at", { ascending: true }),
@@ -157,6 +169,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         supabase.from("budgets").select("*").order("month_key", { ascending: false }),
         supabase.from("recurring_rules").select("*").order("next_due_date", { ascending: true }),
         supabase.from("goals").select("*").order("created_at", { ascending: true }),
+        supabase.from("loans").select("*").order("created_at", { ascending: true }),
       ]);
 
       if (accountsRes.error) throw accountsRes.error;
@@ -165,6 +178,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       if (budgetsRes.error) throw budgetsRes.error;
       if (recurringRes.error) throw recurringRes.error;
       if (goalsRes.error) throw goalsRes.error;
+      if (loansRes.error) throw loansRes.error;
 
       const profile: UserProfile = profileRes.data
         ? {
@@ -210,6 +224,15 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           ...g,
           target_amount: Number(g.target_amount),
           current_amount: Number(g.current_amount),
+        })),
+        loans: (loansRes.data ?? []).map((l) => ({
+          ...l,
+          principal_amount: Number(l.principal_amount),
+          interest_rate: Number(l.interest_rate),
+          tenure_months: Number(l.tenure_months),
+          emi_day: Number(l.emi_day),
+          emis_paid: Number(l.emis_paid),
+          prepayments_made: Number(l.prepayments_made),
         })),
       });
       setMode("supabase");
@@ -1003,12 +1026,178 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     [dataset?.goals, updateGoal]
   );
 
+  // --- Loans & EMIs CRUD (TSK-65) ---
+
+  const addLoan = useCallback(
+    async (input: Omit<Loan, "id" | "user_id" | "created_at">) => {
+      if (mode === "demo") {
+        const created: Loan = {
+          ...input,
+          id: makeLocalId("loan"),
+          user_id: dataset?.profile.id ?? "demo-user-001",
+          created_at: new Date().toISOString(),
+        };
+        mutateDemo((prev) => ({ ...prev, loans: [...prev.loans, created] }));
+        return;
+      }
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase || !dataset?.profile) return;
+      const { data, error: err } = await supabase
+        .from("loans")
+        .insert({ ...input, user_id: dataset.profile.id })
+        .select()
+        .single();
+      if (err) throw err;
+      setDataset((prev) =>
+        prev
+          ? {
+              ...prev,
+              loans: [
+                ...prev.loans,
+                {
+                  ...data,
+                  principal_amount: Number(data.principal_amount),
+                  interest_rate: Number(data.interest_rate),
+                  tenure_months: Number(data.tenure_months),
+                  emi_day: Number(data.emi_day),
+                  emis_paid: Number(data.emis_paid),
+                  prepayments_made: Number(data.prepayments_made),
+                },
+              ],
+            }
+          : prev
+      );
+    },
+    [mode, dataset?.profile, mutateDemo]
+  );
+
+  const updateLoan = useCallback(
+    async (id: string, patch: Partial<Loan>) => {
+      if (mode === "demo") {
+        mutateDemo((prev) => ({
+          ...prev,
+          loans: prev.loans.map((l) => (l.id === id ? { ...l, ...patch } : l)),
+        }));
+        return;
+      }
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase) return;
+      const { error: err } = await supabase.from("loans").update(patch).eq("id", id);
+      if (err) throw err;
+      setDataset((prev) =>
+        prev
+          ? {
+              ...prev,
+              loans: prev.loans.map((l) => (l.id === id ? { ...l, ...patch } : l)),
+            }
+          : prev
+      );
+    },
+    [mode, mutateDemo]
+  );
+
+  const deleteLoan = useCallback(
+    async (id: string) => {
+      if (mode === "demo") {
+        mutateDemo((prev) => ({
+          ...prev,
+          loans: prev.loans.filter((l) => l.id !== id),
+        }));
+        return;
+      }
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase) return;
+      const { error: err } = await supabase.from("loans").delete().eq("id", id);
+      if (err) throw err;
+      setDataset((prev) =>
+        prev ? { ...prev, loans: prev.loans.filter((l) => l.id !== id) } : prev
+      );
+    },
+    [mode, mutateDemo]
+  );
+
+  const logLoanEmiPayment = useCallback(
+    async (loan: Loan) => {
+      const summary = computeLoanSummary(loan);
+      if (summary.isPaidOff || summary.monthlyEmi <= 0) return;
+
+      const payAccountId =
+        loan.linked_account_id ||
+        dataset?.accounts.find((a) => !a.is_archived && a.type === "bank")?.id ||
+        dataset?.accounts.find((a) => !a.is_archived)?.id;
+
+      const housingCat = dataset?.categories.find(
+        (c) => c.type === "expense" && (c.name.toLowerCase().includes("housing") || c.name.toLowerCase().includes("bill"))
+      );
+      const fallbackCat = dataset?.categories.find((c) => c.type === "expense");
+
+      if (payAccountId) {
+        await addTransaction({
+          account_id: payAccountId,
+          transfer_to_account_id: null,
+          category_id: housingCat?.id ?? fallbackCat?.id ?? null,
+          type: "expense",
+          amount: summary.monthlyEmi,
+          occurred_on: getTodayISO(),
+          merchant: `${loan.name} — Monthly EMI`,
+          notes: `${loan.lender || "Loan"} EMI #${loan.emis_paid + 1} (${loan.interest_rate}% p.a.)`,
+          payment_method: "Auto-Debit / NACH",
+        });
+      }
+
+      const nextEmisPaid = loan.emis_paid + 1;
+      const afterSummary = computeLoanSummary({ ...loan, emis_paid: nextEmisPaid });
+      await updateLoan(loan.id, {
+        emis_paid: nextEmisPaid,
+        is_closed: afterSummary.remainingPrincipal <= 0.5,
+      });
+    },
+    [dataset?.accounts, dataset?.categories, addTransaction, updateLoan]
+  );
+
+  const recordLoanPrepayment = useCallback(
+    async (loan: Loan, extraAmount: number, alsoLogExpense: boolean) => {
+      const cleanAmt = Math.max(0, Math.round(extraAmount * 100) / 100);
+      if (cleanAmt <= 0) return;
+
+      if (alsoLogExpense) {
+        const payAccountId =
+          loan.linked_account_id ||
+          dataset?.accounts.find((a) => !a.is_archived && a.type === "bank")?.id ||
+          dataset?.accounts.find((a) => !a.is_archived)?.id;
+        const fallbackCat = dataset?.categories.find((c) => c.type === "expense");
+        if (payAccountId) {
+          await addTransaction({
+            account_id: payAccountId,
+            transfer_to_account_id: null,
+            category_id: fallbackCat?.id ?? null,
+            type: "expense",
+            amount: cleanAmt,
+            occurred_on: getTodayISO(),
+            merchant: `${loan.name} — Principal Prepayment`,
+            notes: `Part-prepayment to ${loan.lender || "Lender"}`,
+            payment_method: "Bank Transfer (NEFT/IMPS)",
+          });
+        }
+      }
+
+      const nextPrepay = Math.round((loan.prepayments_made + cleanAmt) * 100) / 100;
+      const afterSummary = computeLoanSummary({ ...loan, prepayments_made: nextPrepay });
+      await updateLoan(loan.id, {
+        prepayments_made: nextPrepay,
+        is_closed: afterSummary.remainingPrincipal <= 0.5,
+      });
+    },
+    [dataset?.accounts, dataset?.categories, addTransaction, updateLoan]
+  );
+
   const accounts = dataset?.accounts ?? [];
   const categories = dataset?.categories ?? [];
   const transactions = dataset?.transactions ?? [];
   const budgets = dataset?.budgets ?? [];
   const recurringRules = dataset?.recurringRules ?? [];
   const goals = dataset?.goals ?? [];
+  const loans = dataset?.loans ?? [];
 
   const accountsWithBalances = useMemo(
     () => computeAccountsWithBalances(accounts, transactions),
@@ -1029,6 +1218,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       budgets,
       recurringRules,
       goals,
+      loans,
       signIn,
       signUp,
       requestPasswordReset,
@@ -1057,6 +1247,11 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       updateGoal,
       deleteGoal,
       contributeToGoal,
+      addLoan,
+      updateLoan,
+      deleteLoan,
+      logLoanEmiPayment,
+      recordLoanPrepayment,
     }),
     [
       mode,
@@ -1071,6 +1266,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       budgets,
       recurringRules,
       goals,
+      loans,
       signIn,
       signUp,
       requestPasswordReset,
@@ -1099,6 +1295,11 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       updateGoal,
       deleteGoal,
       contributeToGoal,
+      addLoan,
+      updateLoan,
+      deleteLoan,
+      logLoanEmiPayment,
+      recordLoanPrepayment,
     ]
   );
 

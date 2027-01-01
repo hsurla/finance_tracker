@@ -7,6 +7,7 @@ const PROTECTED_PREFIXES = [
   "/budgets",
   "/recurring",
   "/goals",
+  "/loans",
   "/reports",
   "/settings",
 ];

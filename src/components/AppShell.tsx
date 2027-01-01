@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   ArrowLeftRight,
+  Building2,
   FileSpreadsheet,
   Landmark,
   LayoutDashboard,
@@ -37,6 +38,7 @@ const NAV_ITEMS = [
   { href: "/budgets", label: "Budgets", icon: PieChart },
   { href: "/recurring", label: "Recurring & Bills", icon: Repeat },
   { href: "/goals", label: "Savings Goals", icon: Target },
+  { href: "/loans", label: "Loans & EMIs", icon: Building2 },
   { href: "/reports", label: "PDF & Reports", icon: FileSpreadsheet },
   { href: "/settings", label: "Settings", icon: Settings },
 ];

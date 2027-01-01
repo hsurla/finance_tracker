@@ -270,3 +270,41 @@ create policy "Users update own goals" on public.goals
   for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
 create policy "Users delete own goals" on public.goals
   for delete to authenticated using ((select auth.uid()) = user_id);
+
+-- 8. Loans & EMIs (Separate from liquid net worth)
+create table if not exists public.loans (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  name text not null,
+  lender text not null default '',
+  loan_type text not null check (loan_type in ('home', 'car', 'personal', 'education', 'gold', 'credit_emi', 'other')),
+  principal_amount numeric(14, 2) not null check (principal_amount > 0),
+  interest_rate numeric(6, 3) not null default 0 check (interest_rate >= 0 and interest_rate <= 100),
+  tenure_months integer not null check (tenure_months > 0 and tenure_months <= 600),
+  start_date date not null default current_date,
+  emi_day smallint not null default 5 check (emi_day >= 1 and emi_day <= 31),
+  emis_paid integer not null default 0 check (emis_paid >= 0),
+  prepayments_made numeric(14, 2) not null default 0 check (prepayments_made >= 0),
+  linked_account_id uuid references public.accounts(id) on delete set null,
+  color text not null default '#0F4C3A',
+  notes text not null default '',
+  is_closed boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_loans_user on public.loans(user_id);
+create index if not exists idx_loans_linked_account on public.loans(linked_account_id)
+  where linked_account_id is not null;
+
+revoke all on public.loans from anon;
+grant select, insert, update, delete on public.loans to authenticated;
+alter table public.loans enable row level security;
+
+create policy "Users select own loans" on public.loans
+  for select to authenticated using ((select auth.uid()) = user_id);
+create policy "Users insert own loans" on public.loans
+  for insert to authenticated with check ((select auth.uid()) = user_id);
+create policy "Users update own loans" on public.loans
+  for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+create policy "Users delete own loans" on public.loans
+  for delete to authenticated using ((select auth.uid()) = user_id);

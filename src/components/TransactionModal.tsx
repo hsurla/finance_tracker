@@ -4,7 +4,7 @@ import React, { useEffect, useId, useMemo, useState } from "react";
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight } from "lucide-react";
 import { ModalDialog } from "@/components/ModalDialog";
 import { useFinance } from "@/context/FinanceContext";
-import { getTodayISO, PAYMENT_METHODS } from "@/lib/format";
+import { formatINR, getTodayISO, PAYMENT_METHODS } from "@/lib/format";
 import type { Transaction, TransactionType } from "@/types/finance";
 
 interface TransactionModalProps {
@@ -28,12 +28,12 @@ export function TransactionModal({
   defaultAmount,
   defaultMerchant,
 }: TransactionModalProps) {
-  const { accounts, categories, addTransaction, updateTransaction } = useFinance();
+  const { accountsWithBalances, categories, addTransaction, updateTransaction } = useFinance();
   const baseId = useId();
 
   const activeAccounts = useMemo(
-    () => accounts.filter((a) => !a.is_archived),
-    [accounts]
+    () => accountsWithBalances.filter((a) => !a.is_archived),
+    [accountsWithBalances]
   );
 
   const [type, setType] = useState<TransactionType>(defaultType);
@@ -52,6 +52,21 @@ export function TransactionModal({
     () => categories.filter((c) => c.type === (type === "income" ? "income" : "expense")),
     [categories, type]
   );
+
+  const selectedAccount = useMemo(
+    () => activeAccounts.find((a) => a.id === accountId) ?? null,
+    [activeAccounts, accountId]
+  );
+
+  const selectedToAccount = useMemo(
+    () => activeAccounts.find((a) => a.id === transferToAccountId) ?? null,
+    [activeAccounts, transferToAccountId]
+  );
+
+  const parsedPreviewAmount = useMemo(() => {
+    const val = Number(amount.replace(/,/g, "").trim());
+    return Number.isFinite(val) && val > 0 ? val : 0;
+  }, [amount]);
 
   useEffect(() => {
     if (!open) return;
@@ -265,7 +280,12 @@ export function TransactionModal({
         <div className="grid sm:grid-cols-2 gap-4">
           <div className="flex flex-col gap-1.5">
             <label htmlFor={`${baseId}-account`} className="text-sm font-medium">
-              {type === "transfer" ? "From Account" : "Account"} <span aria-hidden="true">*</span>
+              {type === "transfer"
+                ? "From Account"
+                : type === "income"
+                ? "Credit To Account"
+                : "Paid From Account"}{" "}
+              <span aria-hidden="true">*</span>
             </label>
             <select
               id={`${baseId}-account`}
@@ -276,7 +296,7 @@ export function TransactionModal({
             >
               {activeAccounts.map((acc) => (
                 <option key={acc.id} value={acc.id}>
-                  {acc.name}
+                  {acc.name} ({formatINR(acc.current_balance)})
                 </option>
               ))}
             </select>
@@ -296,7 +316,7 @@ export function TransactionModal({
               >
                 {activeAccounts.map((acc) => (
                   <option key={acc.id} value={acc.id}>
-                    {acc.name}
+                    {acc.name} ({formatINR(acc.current_balance)})
                   </option>
                 ))}
               </select>
@@ -322,6 +342,53 @@ export function TransactionModal({
             </div>
           )}
         </div>
+
+        {/* Live Account Balance Preview */}
+        {!editing && selectedAccount && parsedPreviewAmount > 0 && (
+          <div
+            className="rounded-xl px-3.5 py-2.5 text-xs border space-y-1"
+            style={{
+              backgroundColor: "var(--bg-surface-elevated)",
+              borderColor: "var(--border-subtle)",
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate font-medium" style={{ color: "var(--ink-secondary)" }}>
+                {selectedAccount.name}
+              </span>
+              <span className="font-num font-semibold whitespace-nowrap">
+                {formatINR(selectedAccount.current_balance)} →{" "}
+                <span
+                  style={{
+                    color:
+                      type === "income"
+                        ? "var(--status-income)"
+                        : "var(--ink-primary)",
+                  }}
+                >
+                  {formatINR(
+                    type === "income"
+                      ? selectedAccount.current_balance + parsedPreviewAmount
+                      : selectedAccount.current_balance - parsedPreviewAmount
+                  )}
+                </span>
+              </span>
+            </div>
+            {type === "transfer" && selectedToAccount && selectedToAccount.id !== selectedAccount.id && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate font-medium" style={{ color: "var(--ink-secondary)" }}>
+                  {selectedToAccount.name}
+                </span>
+                <span className="font-num font-semibold whitespace-nowrap">
+                  {formatINR(selectedToAccount.current_balance)} →{" "}
+                  <span style={{ color: "var(--status-income)" }}>
+                    {formatINR(selectedToAccount.current_balance + parsedPreviewAmount)}
+                  </span>
+                </span>
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="grid sm:grid-cols-2 gap-4">
           <div className="flex flex-col gap-1.5">

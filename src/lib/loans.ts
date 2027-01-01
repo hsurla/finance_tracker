@@ -7,8 +7,23 @@ export const LOAN_TYPE_LABELS: Record<LoanType, string> = {
   education: "Education Loan",
   gold: "Gold Loan",
   credit_emi: "No-Cost / Card EMI",
+  friends_family: "Friends & Family (0%)",
   other: "Other Loan",
 };
+
+/**
+ * Friends & Family loans stored with 0% interest and tenure <= 1 month represent
+ * flexible pay-anytime borrowing with no fixed monthly EMI obligation.
+ */
+export function isFlexibleLoan(
+  loan: Pick<Loan, "loan_type" | "interest_rate" | "tenure_months">
+): boolean {
+  return (
+    loan.loan_type === "friends_family" &&
+    loan.interest_rate <= 0 &&
+    loan.tenure_months <= 1
+  );
+}
 
 export interface LoanScheduleRow {
   installmentNumber: number;
@@ -32,6 +47,7 @@ export interface LoanYearlyRow {
 
 export interface LoanSummary {
   loan: Loan;
+  isFlexible: boolean;
   monthlyEmi: number;
   remainingPrincipal: number;
   principalPaid: number;
@@ -97,6 +113,42 @@ export function computeMonthlyEmi(
 }
 
 export function computeLoanSummary(loan: Loan, today: Date = new Date()): LoanSummary {
+  if (isFlexibleLoan(loan)) {
+    const principal = Math.max(0, loan.principal_amount);
+    const repaidRaw = loan.is_closed
+      ? principal
+      : Math.min(principal, Math.max(0, loan.prepayments_made));
+    const principalPaid = Math.round(repaidRaw * 100) / 100;
+    const remainingPrincipal = loan.is_closed
+      ? 0
+      : Math.max(0, Math.round((principal - principalPaid) * 100) / 100);
+    const isPaidOff = loan.is_closed || remainingPrincipal <= 0.5;
+    const payoffProgressPct =
+      principal > 0
+        ? Math.min(100, Math.max(0, ((principal - remainingPrincipal) / principal) * 100))
+        : 100;
+
+    return {
+      loan,
+      isFlexible: true,
+      monthlyEmi: 0,
+      remainingPrincipal,
+      principalPaid,
+      interestPaid: 0,
+      remainingInterest: 0,
+      totalInterest: 0,
+      totalPayable: Math.round(principal * 100) / 100,
+      remainingMonths: 0,
+      payoffProgressPct,
+      estimatedPayoffDateISO: null,
+      nextEmiDateISO: null,
+      daysUntilEmi: null,
+      isPaidOff,
+      schedule: [],
+      yearlySchedule: [],
+    };
+  }
+
   const monthlyEmi = computeMonthlyEmi(
     loan.principal_amount,
     loan.interest_rate,
@@ -243,6 +295,7 @@ export function computeLoanSummary(loan: Loan, today: Date = new Date()): LoanSu
 
   return {
     loan,
+    isFlexible: false,
     monthlyEmi,
     remainingPrincipal,
     principalPaid: Math.round(principalPaid * 100) / 100,

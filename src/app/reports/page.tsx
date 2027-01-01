@@ -927,14 +927,16 @@ export default function ReportsPage() {
                       <div className="col-span-5 pr-2 truncate">
                         <p className="font-semibold truncate">{s.loan.name}</p>
                         <p className="text-[10px] text-[#73857E]">
-                          {s.loan.lender} · {s.remainingMonths}m left
+                          {s.isFlexible
+                            ? `${s.loan.lender || "Friend / Family"} · Flexible`
+                            : `${s.loan.lender} · ${s.remainingMonths}m left`}
                         </p>
                       </div>
                       <span className="col-span-2 text-right font-num text-[#4B5D56]">
                         {s.loan.interest_rate}%
                       </span>
                       <span className="col-span-2 text-right font-num font-semibold">
-                        {formatINR(s.monthlyEmi)}
+                        {s.isFlexible ? "Flexible" : formatINR(s.monthlyEmi)}
                       </span>
                       <span className="col-span-3 text-right font-num font-bold text-[#B23B3B]">
                         {formatINR(s.remainingPrincipal)}

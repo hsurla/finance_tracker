@@ -18,6 +18,7 @@ export type LoanType =
   | "education"
   | "gold"
   | "credit_emi"
+  | "friends_family"
   | "other";
 
 export interface UserProfile {

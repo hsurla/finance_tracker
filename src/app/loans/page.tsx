@@ -6,6 +6,7 @@ import {
   Calculator,
   CalendarClock,
   CheckCircle2,
+  Handshake,
   Pencil,
   Percent,
   Plus,
@@ -19,6 +20,7 @@ import { formatINR, formatINRCompact, formatShortDate, getTodayISO } from "@/lib
 import {
   computeLoanSummary,
   computeMonthlyEmi,
+  isFlexibleLoan,
   LOAN_TYPE_LABELS,
   simulateLoanPrepayment,
 } from "@/lib/loans";
@@ -60,6 +62,7 @@ export default function LoansPage() {
   const [name, setName] = useState("");
   const [lender, setLender] = useState("");
   const [loanType, setLoanType] = useState<LoanType>("home");
+  const [repaymentStyle, setRepaymentStyle] = useState<"flexible" | "fixed">("flexible");
   const [principal, setPrincipal] = useState("");
   const [interestRate, setInterestRate] = useState("8.5");
   const [tenureMonths, setTenureMonths] = useState("120");
@@ -73,6 +76,22 @@ export default function LoansPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const isFriendsFamilyForm = loanType === "friends_family";
+  const isFlexibleForm = isFriendsFamilyForm && repaymentStyle === "flexible";
+
+  function handleLoanTypeChange(nextType: LoanType) {
+    setLoanType(nextType);
+    if (nextType === "friends_family") {
+      setInterestRate("0");
+      setRepaymentStyle("flexible");
+      if (tenureMonths === "120" || tenureMonths === "1") {
+        setTenureMonths("12");
+      }
+    } else if (loanType === "friends_family") {
+      setInterestRate(nextType === "credit_emi" ? "0" : "8.5");
+    }
+  }
+
   const bankAccounts = useMemo(
     () => accounts.filter((a) => !a.is_archived && a.type !== "credit_card"),
     [accounts]
@@ -82,6 +101,8 @@ export default function LoansPage() {
 
   const portfolio = useMemo(() => {
     const active = summaries.filter((s) => !s.isPaidOff);
+    const activeEmiLoans = active.filter((s) => !s.isFlexible);
+    const activeFlexibleLoans = active.filter((s) => s.isFlexible);
     const totalOriginal = summaries.reduce((acc, s) => acc + s.loan.principal_amount, 0);
     const totalRemaining = active.reduce((acc, s) => acc + s.remainingPrincipal, 0);
     const totalMonthlyEmi = active.reduce((acc, s) => acc + s.monthlyEmi, 0);
@@ -92,6 +113,8 @@ export default function LoansPage() {
 
     return {
       activeCount: active.length,
+      activeEmiCount: activeEmiLoans.length,
+      activeFlexibleCount: activeFlexibleLoans.length,
       closedCount: summaries.length - active.length,
       totalOriginal,
       totalRemaining,
@@ -104,8 +127,9 @@ export default function LoansPage() {
 
   // Live preview EMI inside Add/Edit modal
   const livePreviewEmi = useMemo(() => {
+    if (isFlexibleForm) return null;
     const p = Number(principal.replace(/,/g, "").trim());
-    const r = Number(interestRate.trim());
+    const r = isFriendsFamilyForm ? 0 : Number(interestRate.trim());
     const n = Number(tenureMonths.trim());
     if (!Number.isFinite(p) || p <= 0 || !Number.isFinite(n) || n <= 0 || !Number.isFinite(r) || r < 0) {
       return null;
@@ -114,7 +138,20 @@ export default function LoansPage() {
     const totalPay = emi * Math.round(n);
     const totalInt = Math.max(0, totalPay - p);
     return { emi, totalInt, totalPay };
-  }, [principal, interestRate, tenureMonths]);
+  }, [isFlexibleForm, isFriendsFamilyForm, principal, interestRate, tenureMonths]);
+
+  const liveFlexiblePreview = useMemo(() => {
+    if (!isFlexibleForm) return null;
+    const p = Number(principal.replace(/,/g, "").trim());
+    const repaid = Number(prepaymentsMade.replace(/,/g, "").trim() || "0");
+    if (!Number.isFinite(p) || p <= 0) return null;
+    const cleanRepaid = Number.isFinite(repaid) && repaid > 0 ? Math.min(p, repaid) : 0;
+    return {
+      borrowed: p,
+      repaid: cleanRepaid,
+      remaining: Math.max(0, p - cleanRepaid),
+    };
+  }, [isFlexibleForm, principal, prepaymentsMade]);
 
   const inspectedSummary = useMemo(
     () => summaries.find((s) => s.loan.id === inspectLoanId) ?? null,
@@ -135,6 +172,7 @@ export default function LoansPage() {
     setName("");
     setLender("");
     setLoanType("home");
+    setRepaymentStyle("flexible");
     setPrincipal("");
     setInterestRate("8.5");
     setTenureMonths("120");
@@ -154,6 +192,7 @@ export default function LoansPage() {
     setName(loan.name);
     setLender(loan.lender);
     setLoanType(loan.loan_type);
+    setRepaymentStyle(isFlexibleLoan(loan) ? "flexible" : "fixed");
     setPrincipal(String(loan.principal_amount));
     setInterestRate(String(loan.interest_rate));
     setTenureMonths(String(loan.tenure_months));
@@ -173,54 +212,72 @@ export default function LoansPage() {
     setError(null);
 
     const p = Number(principal.replace(/,/g, "").trim());
-    const r = Number(interestRate.trim());
-    const n = Number(tenureMonths.trim());
-    const day = Number(emiDay.trim());
-    const paid = Number(emisPaid.trim() || "0");
     const prepay = Number(prepaymentsMade.replace(/,/g, "").trim() || "0");
 
     if (!Number.isFinite(p) || p <= 0) {
       setError("Please enter a valid positive principal amount in INR.");
       return;
     }
-    if (!Number.isFinite(r) || r < 0 || r > 100) {
-      setError("Interest rate must be between 0% and 100% p.a.");
-      return;
-    }
-    if (!Number.isInteger(n) || n < 1 || n > 600) {
-      setError("Tenure must be between 1 and 600 months.");
-      return;
-    }
-    if (!Number.isInteger(day) || day < 1 || day > 31) {
-      setError("EMI due day must be between 1 and 31.");
-      return;
-    }
-    if (!Number.isInteger(paid) || paid < 0) {
-      setError("EMIs paid must be 0 or greater.");
-      return;
-    }
     if (!Number.isFinite(prepay) || prepay < 0) {
-      setError("Prepayments cannot be negative.");
+      setError(
+        isFlexibleForm ? "Amount repaid cannot be negative." : "Prepayments cannot be negative."
+      );
       return;
+    }
+
+    let r = 0;
+    let n = 1;
+    let day = 1;
+    let paid = 0;
+
+    if (!isFlexibleForm) {
+      r = isFriendsFamilyForm ? 0 : Number(interestRate.trim());
+      n = Number(tenureMonths.trim());
+      day = Number(emiDay.trim());
+      paid = Number(emisPaid.trim() || "0");
+
+      if (!Number.isFinite(r) || r < 0 || r > 100) {
+        setError("Interest rate must be between 0% and 100% p.a.");
+        return;
+      }
+      if (isFriendsFamilyForm) {
+        if (!Number.isInteger(n) || n < 2 || n > 600) {
+          setError("Fixed monthly split tenure must be between 2 and 600 months.");
+          return;
+        }
+      } else if (!Number.isInteger(n) || n < 1 || n > 600) {
+        setError("Tenure must be between 1 and 600 months.");
+        return;
+      }
+      if (!Number.isInteger(day) || day < 1 || day > 31) {
+        setError("EMI due day must be between 1 and 31.");
+        return;
+      }
+      if (!Number.isInteger(paid) || paid < 0) {
+        setError("EMIs paid must be 0 or greater.");
+        return;
+      }
     }
 
     setSaving(true);
     try {
+      const cleanPrincipal = Math.round(p * 100) / 100;
+      const cleanPrepay = Math.round(prepay * 100) / 100;
       const payload = {
         name: name.trim(),
         lender: lender.trim(),
         loan_type: loanType,
-        principal_amount: Math.round(p * 100) / 100,
+        principal_amount: cleanPrincipal,
         interest_rate: Math.round(r * 1000) / 1000,
         tenure_months: n,
         start_date: startDate,
         emi_day: day,
         emis_paid: paid,
-        prepayments_made: Math.round(prepay * 100) / 100,
+        prepayments_made: cleanPrepay,
         linked_account_id: linkedAccountId || null,
         color,
         notes: notes.trim(),
-        is_closed: editing ? editing.is_closed : false,
+        is_closed: editing ? editing.is_closed : isFlexibleForm && cleanPrepay >= cleanPrincipal,
       };
       if (editing) {
         await updateLoan(editing.id, payload);
@@ -250,7 +307,9 @@ export default function LoansPage() {
     if (!inspectedSummary || !prepaymentSim || prepaymentSim.extraAmount <= 0) return;
     await recordLoanPrepayment(inspectedSummary.loan, prepaymentSim.extraAmount, alsoLogExpense);
     setToast(
-      `Recorded ${formatINR(prepaymentSim.extraAmount)} prepayment toward ${inspectedSummary.loan.name}!`
+      inspectedSummary.isFlexible
+        ? `Recorded ${formatINR(prepaymentSim.extraAmount)} repayment toward ${inspectedSummary.loan.name}!`
+        : `Recorded ${formatINR(prepaymentSim.extraAmount)} prepayment toward ${inspectedSummary.loan.name}!`
     );
     setTimeout(() => setToast(null), 4500);
     setInspectLoanId(null);
@@ -264,7 +323,9 @@ export default function LoansPage() {
       alsoLogExpense
     );
     setToast(
-      `Closed ${inspectedSummary.loan.name} in full (${formatINR(inspectedSummary.remainingPrincipal)}) — saved ${formatINR(inspectedSummary.remainingInterest)} in future interest!`
+      inspectedSummary.isFlexible || inspectedSummary.remainingInterest <= 0
+        ? `Settled ${inspectedSummary.loan.name} in full (${formatINR(inspectedSummary.remainingPrincipal)})!`
+        : `Closed ${inspectedSummary.loan.name} in full (${formatINR(inspectedSummary.remainingPrincipal)}) — saved ${formatINR(inspectedSummary.remainingInterest)} in future interest!`
     );
     setTimeout(() => setToast(null), 5000);
     setInspectLoanId(null);
@@ -341,7 +402,10 @@ export default function LoansPage() {
             {formatINR(portfolio.totalMonthlyEmi)}
           </p>
           <p className="text-xs mt-2" style={{ color: "var(--ink-muted)" }}>
-            Across {portfolio.activeCount} active loan{portfolio.activeCount === 1 ? "" : "s"}
+            Across {portfolio.activeEmiCount} EMI loan{portfolio.activeEmiCount === 1 ? "" : "s"}
+            {portfolio.activeFlexibleCount > 0
+              ? ` · ${portfolio.activeFlexibleCount} flexible`
+              : ""}
           </p>
         </div>
 
@@ -376,8 +440,8 @@ export default function LoansPage() {
           <Building2 className="w-8 h-8 mx-auto mb-3" style={{ color: "var(--ink-muted)" }} />
           <h2 className="font-editorial text-2xl font-semibold">No loans tracked yet</h2>
           <p className="text-sm mt-1.5 max-w-md mx-auto" style={{ color: "var(--ink-secondary)" }}>
-            Add your Home, Car, Education, Personal, or 0% No-Cost EMI loans to see exact monthly
-            EMIs, amortization schedules, and prepayment interest savings.
+            Add Home, Car, Education, Personal, 0% Card EMI, or interest-free Friends &amp; Family
+            loans to track repayments, amortization schedules, and payoff progress.
           </p>
           <button
             type="button"
@@ -404,16 +468,30 @@ export default function LoansPage() {
                       {LOAN_TYPE_LABELS[s.loan.loan_type]}
                     </span>
                     <span className="inline-flex items-center gap-1 text-[11px] font-num font-semibold px-2.5 py-0.5 rounded-full bg-black/20 text-[#F4D992]">
-                      <Percent className="w-3 h-3" />
-                      {s.loan.interest_rate}% p.a.
+                      {s.loan.loan_type === "friends_family" && s.loan.interest_rate === 0 ? (
+                        <>
+                          <Handshake className="w-3 h-3" />
+                          0% Interest-Free
+                        </>
+                      ) : (
+                        <>
+                          <Percent className="w-3 h-3" />
+                          {s.loan.interest_rate}% p.a.
+                        </>
+                      )}
                     </span>
                   </div>
                   <h2 className="font-editorial text-2xl font-semibold mt-2 truncate">
                     {s.loan.name}
                   </h2>
                   <p className="text-xs text-white/80 mt-0.5">
-                    {s.loan.lender || "Lender"} · {s.loan.tenure_months} mo tenure (
-                    {(s.loan.tenure_months / 12).toFixed(1)} yrs)
+                    {s.isFlexible
+                      ? `${s.loan.lender || "Friend / Family"} · Flexible repayment (no fixed EMI)`
+                      : s.loan.loan_type === "friends_family"
+                      ? `${s.loan.lender || "Friend / Family"} · ${s.loan.tenure_months} mo 0% split`
+                      : `${s.loan.lender || "Lender"} · ${s.loan.tenure_months} mo tenure (${(
+                          s.loan.tenure_months / 12
+                        ).toFixed(1)} yrs)`}
                   </p>
                 </div>
 
@@ -421,6 +499,11 @@ export default function LoansPage() {
                   <span className="inline-flex items-center gap-1 text-xs font-semibold px-3 py-1 rounded-full bg-emerald-400/20 text-emerald-100 shrink-0">
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     Paid Off
+                  </span>
+                ) : s.isFlexible ? (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white/15 text-white shrink-0">
+                    <Handshake className="w-3.5 h-3.5 text-[#F4D992]" />
+                    Flexible
                   </span>
                 ) : s.nextEmiDateISO && s.daysUntilEmi !== null ? (
                   <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white/15 text-white shrink-0">
@@ -443,10 +526,15 @@ export default function LoansPage() {
                     </div>
                     <div className="text-right">
                       <p className="text-xs uppercase tracking-wider font-semibold" style={{ color: "var(--ink-muted)" }}>
-                        Monthly EMI
+                        {s.isFlexible ? "Repayment" : "Monthly EMI"}
                       </p>
-                      <p className="font-num text-xl font-semibold mt-1" style={{ color: "var(--status-expense)" }}>
-                        {formatINR(s.monthlyEmi)}
+                      <p
+                        className="font-num text-xl font-semibold mt-1"
+                        style={{
+                          color: s.isFlexible ? "var(--brand-emerald)" : "var(--status-expense)",
+                        }}
+                      >
+                        {s.isFlexible ? "Flexible" : formatINR(s.monthlyEmi)}
                       </p>
                     </div>
                   </div>
@@ -454,13 +542,28 @@ export default function LoansPage() {
                   {/* Progress Bar */}
                   <div className="mt-4">
                     <div className="flex justify-between text-xs mb-1.5" style={{ color: "var(--ink-secondary)" }}>
-                      <span>
-                        <strong className="font-num">{s.payoffProgressPct.toFixed(1)}%</strong>{" "}
-                        principal cleared ({s.loan.emis_paid} EMIs paid)
-                      </span>
-                      <span className="font-num">
-                        {s.remainingMonths > 0 ? `${s.remainingMonths} EMIs left` : "Complete"}
-                      </span>
+                      {s.isFlexible ? (
+                        <>
+                          <span>
+                            <strong className="font-num">{s.payoffProgressPct.toFixed(1)}%</strong>{" "}
+                            repaid ({formatINRCompact(s.principalPaid)} of{" "}
+                            {formatINRCompact(s.loan.principal_amount)})
+                          </span>
+                          <span className="font-num">
+                            {s.isPaidOff ? "Settled" : "Pay anytime"}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span>
+                            <strong className="font-num">{s.payoffProgressPct.toFixed(1)}%</strong>{" "}
+                            principal cleared ({s.loan.emis_paid} EMIs paid)
+                          </span>
+                          <span className="font-num">
+                            {s.remainingMonths > 0 ? `${s.remainingMonths} EMIs left` : "Complete"}
+                          </span>
+                        </>
+                      )}
                     </div>
                     <div className="h-2.5 rounded-full overflow-hidden" style={{ backgroundColor: "var(--bg-muted)" }}>
                       <div
@@ -478,32 +581,63 @@ export default function LoansPage() {
                     className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 pt-4 border-t text-xs"
                     style={{ borderColor: "var(--border-subtle)" }}
                   >
-                    <div>
-                      <p style={{ color: "var(--ink-muted)" }}>Principal Paid</p>
-                      <p className="font-num font-semibold mt-0.5" style={{ color: "var(--status-income)" }}>
-                        {formatINRCompact(s.principalPaid)}
-                      </p>
-                    </div>
-                    <div>
-                      <p style={{ color: "var(--ink-muted)" }}>Interest Paid</p>
-                      <p className="font-num font-semibold mt-0.5">
-                        {formatINRCompact(s.interestPaid)}
-                      </p>
-                    </div>
-                    <div>
-                      <p style={{ color: "var(--ink-muted)" }}>Interest Left</p>
-                      <p className="font-num font-semibold mt-0.5" style={{ color: "var(--accent-gold)" }}>
-                        {formatINRCompact(s.remainingInterest)}
-                      </p>
-                    </div>
-                    <div>
-                      <p style={{ color: "var(--ink-muted)" }}>Est. Payoff</p>
-                      <p className="font-num font-semibold mt-0.5">
-                        {s.estimatedPayoffDateISO
-                          ? formatShortDate(s.estimatedPayoffDateISO).slice(3)
-                          : "Closed"}
-                      </p>
-                    </div>
+                    {s.isFlexible ? (
+                      <>
+                        <div>
+                          <p style={{ color: "var(--ink-muted)" }}>Borrowed</p>
+                          <p className="font-num font-semibold mt-0.5">
+                            {formatINRCompact(s.loan.principal_amount)}
+                          </p>
+                        </div>
+                        <div>
+                          <p style={{ color: "var(--ink-muted)" }}>Repaid</p>
+                          <p className="font-num font-semibold mt-0.5" style={{ color: "var(--status-income)" }}>
+                            {formatINRCompact(s.principalPaid)}
+                          </p>
+                        </div>
+                        <div>
+                          <p style={{ color: "var(--ink-muted)" }}>Interest</p>
+                          <p className="font-num font-semibold mt-0.5" style={{ color: "var(--status-income)" }}>
+                            ₹0 (0%)
+                          </p>
+                        </div>
+                        <div>
+                          <p style={{ color: "var(--ink-muted)" }}>Borrowed On</p>
+                          <p className="font-num font-semibold mt-0.5">
+                            {formatShortDate(s.loan.start_date)}
+                          </p>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div>
+                          <p style={{ color: "var(--ink-muted)" }}>Principal Paid</p>
+                          <p className="font-num font-semibold mt-0.5" style={{ color: "var(--status-income)" }}>
+                            {formatINRCompact(s.principalPaid)}
+                          </p>
+                        </div>
+                        <div>
+                          <p style={{ color: "var(--ink-muted)" }}>Interest Paid</p>
+                          <p className="font-num font-semibold mt-0.5">
+                            {formatINRCompact(s.interestPaid)}
+                          </p>
+                        </div>
+                        <div>
+                          <p style={{ color: "var(--ink-muted)" }}>Interest Left</p>
+                          <p className="font-num font-semibold mt-0.5" style={{ color: "var(--accent-gold)" }}>
+                            {formatINRCompact(s.remainingInterest)}
+                          </p>
+                        </div>
+                        <div>
+                          <p style={{ color: "var(--ink-muted)" }}>Est. Payoff</p>
+                          <p className="font-num font-semibold mt-0.5">
+                            {s.estimatedPayoffDateISO
+                              ? formatShortDate(s.estimatedPayoffDateISO).slice(3)
+                              : "Closed"}
+                          </p>
+                        </div>
+                      </>
+                    )}
                   </div>
 
                   {s.loan.notes && (
@@ -519,33 +653,73 @@ export default function LoansPage() {
                   style={{ borderColor: "var(--border-subtle)" }}
                 >
                   <div className="flex flex-wrap items-center gap-2">
-                    {!s.isPaidOff && (
-                      <button
-                        type="button"
-                        disabled={loggingId === s.loan.id}
-                        onClick={() => handleLogEmi(s.loan, s.monthlyEmi)}
-                        className="px-3.5 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer disabled:opacity-60"
-                        style={{ backgroundColor: "var(--brand-emerald)" }}
-                      >
-                        {loggingId === s.loan.id ? "Logging…" : "Log Monthly EMI"}
-                      </button>
+                    {s.isFlexible ? (
+                      !s.isPaidOff && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setInspectLoanId(s.loan.id);
+                              setInspectTab("prepay");
+                              setSimExtraAmount(
+                                String(Math.min(5000, Math.round(s.remainingPrincipal)))
+                              );
+                            }}
+                            className="px-3.5 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer"
+                            style={{ backgroundColor: "var(--brand-emerald)" }}
+                          >
+                            Record Repayment
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setInspectLoanId(s.loan.id);
+                              setInspectTab("prepay");
+                              setSimExtraAmount(String(s.remainingPrincipal));
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border cursor-pointer"
+                            style={{
+                              borderColor: "var(--accent-gold)",
+                              backgroundColor: "var(--accent-gold-soft)",
+                              color: "var(--ink-primary)",
+                            }}
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" style={{ color: "var(--accent-gold)" }} />
+                            Full Settlement
+                          </button>
+                        </>
+                      )
+                    ) : (
+                      <>
+                        {!s.isPaidOff && (
+                          <button
+                            type="button"
+                            disabled={loggingId === s.loan.id}
+                            onClick={() => handleLogEmi(s.loan, s.monthlyEmi)}
+                            className="px-3.5 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer disabled:opacity-60"
+                            style={{ backgroundColor: "var(--brand-emerald)" }}
+                          >
+                            {loggingId === s.loan.id ? "Logging…" : "Log Monthly EMI"}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setInspectLoanId(s.loan.id);
+                            setInspectTab("prepay");
+                            setSimExtraAmount("100000");
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border cursor-pointer"
+                          style={{
+                            borderColor: "var(--border-strong)",
+                            backgroundColor: "var(--bg-surface-elevated)",
+                          }}
+                        >
+                          <Calculator className="w-3.5 h-3.5" style={{ color: "var(--accent-gold)" }} />
+                          Schedule &amp; Prepay
+                        </button>
+                      </>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setInspectLoanId(s.loan.id);
-                        setInspectTab("prepay");
-                        setSimExtraAmount("100000");
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border cursor-pointer"
-                      style={{
-                        borderColor: "var(--border-strong)",
-                        backgroundColor: "var(--bg-surface-elevated)",
-                      }}
-                    >
-                      <Calculator className="w-3.5 h-3.5" style={{ color: "var(--accent-gold)" }} />
-                      Schedule &amp; Prepay
-                    </button>
                   </div>
 
                   <div className="flex items-center gap-1">
@@ -580,21 +754,29 @@ export default function LoansPage() {
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         title={editing ? "Edit Loan Details" : "Add Loan or EMI"}
-        subtitle="Reducing-balance EMI, payoff timeline, and amortization schedule are calculated automatically."
+        subtitle={
+          isFriendsFamilyForm
+            ? "Track money borrowed from friends or family at 0% interest — repay flexibly anytime or split monthly."
+            : "Reducing-balance EMI, payoff timeline, and amortization schedule are calculated automatically."
+        }
         maxWidthClass="!w-[min(95vw,660px)]"
       >
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid sm:grid-cols-2 gap-4">
             <div className="flex flex-col gap-1.5">
               <label htmlFor={`${baseId}-lname`} className="text-sm font-medium">
-                Loan Name <span aria-hidden="true">*</span>
+                {isFriendsFamilyForm ? "Loan Title" : "Loan Name"} <span aria-hidden="true">*</span>
               </label>
               <input
                 id={`${baseId}-lname`}
                 type="text"
                 required
                 autoFocus
-                placeholder="e.g. HDFC Home Loan, Car Loan"
+                placeholder={
+                  isFriendsFamilyForm
+                    ? "e.g. Borrowed from Rahul, Family Emergency"
+                    : "e.g. HDFC Home Loan, Car Loan"
+                }
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
@@ -602,12 +784,16 @@ export default function LoansPage() {
 
             <div className="flex flex-col gap-1.5">
               <label htmlFor={`${baseId}-lender`} className="text-sm font-medium">
-                Bank / Lender
+                {isFriendsFamilyForm ? "Person's Name (Friend / Family)" : "Bank / Lender"}
               </label>
               <input
                 id={`${baseId}-lender`}
                 type="text"
-                placeholder="e.g. HDFC Bank, SBI, Axis"
+                placeholder={
+                  isFriendsFamilyForm
+                    ? "e.g. Rahul, Mom, Sister"
+                    : "e.g. HDFC Bank, SBI, Axis"
+                }
                 value={lender}
                 onChange={(e) => setLender(e.target.value)}
               />
@@ -622,7 +808,7 @@ export default function LoansPage() {
               <select
                 id={`${baseId}-ltype`}
                 value={loanType}
-                onChange={(e) => setLoanType(e.target.value as LoanType)}
+                onChange={(e) => handleLoanTypeChange(e.target.value as LoanType)}
               >
                 {Object.entries(LOAN_TYPE_LABELS).map(([val, label]) => (
                   <option key={val} value={val}>
@@ -634,7 +820,8 @@ export default function LoansPage() {
 
             <div className="flex flex-col gap-1.5">
               <label htmlFor={`${baseId}-prin`} className="text-sm font-medium">
-                Principal (₹) <span aria-hidden="true">*</span>
+                {isFriendsFamilyForm ? "Amount Borrowed (₹)" : "Principal (₹)"}{" "}
+                <span aria-hidden="true">*</span>
               </label>
               <input
                 id={`${baseId}-prin`}
@@ -642,152 +829,322 @@ export default function LoansPage() {
                 inputMode="decimal"
                 required
                 className="font-num font-semibold"
-                placeholder="4500000"
+                placeholder={isFriendsFamilyForm ? "50000" : "4500000"}
                 value={principal}
                 onChange={(e) => setPrincipal(e.target.value)}
               />
             </div>
 
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor={`${baseId}-rate`} className="text-sm font-medium">
-                Interest (% p.a.) <span aria-hidden="true">*</span>
-              </label>
-              <input
-                id={`${baseId}-rate`}
-                type="text"
-                inputMode="decimal"
-                required
-                className="font-num"
-                placeholder="8.55"
-                value={interestRate}
-                onChange={(e) => setInterestRate(e.target.value)}
-              />
-            </div>
+            {isFriendsFamilyForm ? (
+              <div className="flex flex-col gap-1.5">
+                <span className="text-sm font-medium">Interest Rate</span>
+                <div
+                  className="min-h-[42px] px-3 rounded-xl border flex items-center gap-1.5 text-xs font-semibold"
+                  style={{
+                    backgroundColor: "var(--brand-emerald-soft)",
+                    borderColor: "var(--brand-emerald)",
+                    color: "var(--brand-emerald)",
+                  }}
+                >
+                  <Handshake className="w-3.5 h-3.5 shrink-0" />
+                  0% Interest-Free
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor={`${baseId}-rate`} className="text-sm font-medium">
+                  Interest (% p.a.) <span aria-hidden="true">*</span>
+                </label>
+                <input
+                  id={`${baseId}-rate`}
+                  type="text"
+                  inputMode="decimal"
+                  required
+                  className="font-num"
+                  placeholder="8.55"
+                  value={interestRate}
+                  onChange={(e) => setInterestRate(e.target.value)}
+                />
+              </div>
+            )}
           </div>
 
-          <div className="grid sm:grid-cols-3 gap-3">
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor={`${baseId}-ten`} className="text-sm font-medium">
-                Tenure (Months) <span aria-hidden="true">*</span>
-              </label>
-              <input
-                id={`${baseId}-ten`}
-                type="text"
-                inputMode="numeric"
-                required
-                className="font-num"
-                placeholder="240"
-                value={tenureMonths}
-                onChange={(e) => setTenureMonths(e.target.value)}
-              />
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor={`${baseId}-start`} className="text-sm font-medium">
-                Start Date <span aria-hidden="true">*</span>
-              </label>
-              <input
-                id={`${baseId}-start`}
-                type="date"
-                required
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-              />
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor={`${baseId}-emiday`} className="text-sm font-medium">
-                EMI Day (1–31)
-              </label>
-              <input
-                id={`${baseId}-emiday`}
-                type="text"
-                inputMode="numeric"
-                className="font-num"
-                placeholder="5"
-                value={emiDay}
-                onChange={(e) => setEmiDay(e.target.value)}
-              />
-            </div>
-          </div>
-
-          {/* Live EMI Calculation Preview */}
-          {livePreviewEmi && (
-            <div
-              className="rounded-xl p-3.5 border grid grid-cols-3 gap-3 text-xs"
-              style={{
-                backgroundColor: "var(--brand-emerald-soft)",
-                borderColor: "var(--brand-emerald)",
-              }}
-            >
-              <div>
-                <p style={{ color: "var(--ink-secondary)" }}>Calculated EMI</p>
-                <p className="font-num text-base font-bold mt-0.5" style={{ color: "var(--brand-emerald)" }}>
-                  {formatINR(livePreviewEmi.emi)}/mo
-                </p>
+          {/* Friends & Family Repayment Style Toggle */}
+          {isFriendsFamilyForm && (
+            <fieldset>
+              <legend className="text-sm font-medium mb-2">Repayment Schedule</legend>
+              <div className="grid sm:grid-cols-2 gap-2.5">
+                {(
+                  [
+                    {
+                      value: "flexible",
+                      title: "Flexible (Pay anytime)",
+                      desc: "No fixed monthly EMI — pay back in parts or full whenever ready.",
+                    },
+                    {
+                      value: "fixed",
+                      title: "Fixed Monthly Split (0%)",
+                      desc: "Split into equal monthly installments with zero interest.",
+                    },
+                  ] as const
+                ).map((opt) => {
+                  const id = `${baseId}-rstyle-${opt.value}`;
+                  const checked = repaymentStyle === opt.value;
+                  return (
+                    <div key={opt.value}>
+                      <input
+                        id={id}
+                        type="radio"
+                        name="ff_repayment_style"
+                        value={opt.value}
+                        checked={checked}
+                        onChange={() => setRepaymentStyle(opt.value)}
+                        className="visually-hidden"
+                      />
+                      <label
+                        htmlFor={id}
+                        className="block p-3 rounded-xl border cursor-pointer transition-all"
+                        style={{
+                          backgroundColor: checked
+                            ? "var(--brand-emerald-soft)"
+                            : "var(--bg-surface-elevated)",
+                          borderColor: checked ? "var(--brand-emerald)" : "var(--border-subtle)",
+                        }}
+                      >
+                        <span
+                          className="block text-xs font-semibold"
+                          style={{
+                            color: checked ? "var(--brand-emerald)" : "var(--ink-primary)",
+                          }}
+                        >
+                          {opt.title}
+                        </span>
+                        <span
+                          className="block text-[11px] mt-0.5 leading-snug"
+                          style={{ color: "var(--ink-secondary)" }}
+                        >
+                          {opt.desc}
+                        </span>
+                      </label>
+                    </div>
+                  );
+                })}
               </div>
-              <div>
-                <p style={{ color: "var(--ink-secondary)" }}>Total Interest</p>
-                <p className="font-num text-sm font-semibold mt-1">
-                  {formatINRCompact(livePreviewEmi.totalInt)}
-                </p>
-              </div>
-              <div>
-                <p style={{ color: "var(--ink-secondary)" }}>Total Payable</p>
-                <p className="font-num text-sm font-semibold mt-1">
-                  {formatINRCompact(livePreviewEmi.totalPay)}
-                </p>
-              </div>
-            </div>
+            </fieldset>
           )}
 
-          <div className="grid sm:grid-cols-3 gap-3">
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor={`${baseId}-paid`} className="text-sm font-medium">
-                EMIs Already Paid
-              </label>
-              <input
-                id={`${baseId}-paid`}
-                type="text"
-                inputMode="numeric"
-                className="font-num"
-                value={emisPaid}
-                onChange={(e) => setEmisPaid(e.target.value)}
-              />
-            </div>
+          {isFlexibleForm ? (
+            <>
+              <div className="grid sm:grid-cols-3 gap-3">
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor={`${baseId}-start`} className="text-sm font-medium">
+                    Borrowed Date <span aria-hidden="true">*</span>
+                  </label>
+                  <input
+                    id={`${baseId}-start`}
+                    type="date"
+                    required
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                  />
+                </div>
 
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor={`${baseId}-prepaid`} className="text-sm font-medium">
-                Prepayments Made (₹)
-              </label>
-              <input
-                id={`${baseId}-prepaid`}
-                type="text"
-                inputMode="decimal"
-                className="font-num"
-                value={prepaymentsMade}
-                onChange={(e) => setPrepaymentsMade(e.target.value)}
-              />
-            </div>
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor={`${baseId}-prepaid`} className="text-sm font-medium">
+                    Already Repaid (₹)
+                  </label>
+                  <input
+                    id={`${baseId}-prepaid`}
+                    type="text"
+                    inputMode="decimal"
+                    className="font-num"
+                    placeholder="0"
+                    value={prepaymentsMade}
+                    onChange={(e) => setPrepaymentsMade(e.target.value)}
+                  />
+                </div>
 
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor={`${baseId}-acc`} className="text-sm font-medium">
-                EMI Debit Account
-              </label>
-              <select
-                id={`${baseId}-acc`}
-                value={linkedAccountId}
-                onChange={(e) => setLinkedAccountId(e.target.value)}
-              >
-                <option value="">None linked</option>
-                {bankAccounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor={`${baseId}-acc`} className="text-sm font-medium">
+                    Repayment Account
+                  </label>
+                  <select
+                    id={`${baseId}-acc`}
+                    value={linkedAccountId}
+                    onChange={(e) => setLinkedAccountId(e.target.value)}
+                  >
+                    <option value="">None linked</option>
+                    {bankAccounts.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {liveFlexiblePreview && (
+                <div
+                  className="rounded-xl p-3.5 border grid grid-cols-3 gap-3 text-xs"
+                  style={{
+                    backgroundColor: "var(--brand-emerald-soft)",
+                    borderColor: "var(--brand-emerald)",
+                  }}
+                >
+                  <div>
+                    <p style={{ color: "var(--ink-secondary)" }}>Repayment Mode</p>
+                    <p
+                      className="text-sm font-bold mt-1"
+                      style={{ color: "var(--brand-emerald)" }}
+                    >
+                      Flexible · 0%
+                    </p>
+                  </div>
+                  <div>
+                    <p style={{ color: "var(--ink-secondary)" }}>Remaining Balance</p>
+                    <p className="font-num text-sm font-semibold mt-1">
+                      {formatINR(liveFlexiblePreview.remaining)}
+                    </p>
+                  </div>
+                  <div>
+                    <p style={{ color: "var(--ink-secondary)" }}>Total Interest</p>
+                    <p className="font-num text-sm font-semibold mt-1">₹0</p>
+                  </div>
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="grid sm:grid-cols-3 gap-3">
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor={`${baseId}-ten`} className="text-sm font-medium">
+                    Tenure (Months) <span aria-hidden="true">*</span>
+                  </label>
+                  <input
+                    id={`${baseId}-ten`}
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    className="font-num"
+                    placeholder={isFriendsFamilyForm ? "12" : "240"}
+                    value={tenureMonths}
+                    onChange={(e) => setTenureMonths(e.target.value)}
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor={`${baseId}-start`} className="text-sm font-medium">
+                    Start Date <span aria-hidden="true">*</span>
+                  </label>
+                  <input
+                    id={`${baseId}-start`}
+                    type="date"
+                    required
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor={`${baseId}-emiday`} className="text-sm font-medium">
+                    {isFriendsFamilyForm ? "Monthly Pay Day (1–31)" : "EMI Day (1–31)"}
+                  </label>
+                  <input
+                    id={`${baseId}-emiday`}
+                    type="text"
+                    inputMode="numeric"
+                    className="font-num"
+                    placeholder="5"
+                    value={emiDay}
+                    onChange={(e) => setEmiDay(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              {/* Live EMI Calculation Preview */}
+              {livePreviewEmi && (
+                <div
+                  className="rounded-xl p-3.5 border grid grid-cols-3 gap-3 text-xs"
+                  style={{
+                    backgroundColor: "var(--brand-emerald-soft)",
+                    borderColor: "var(--brand-emerald)",
+                  }}
+                >
+                  <div>
+                    <p style={{ color: "var(--ink-secondary)" }}>
+                      {isFriendsFamilyForm ? "Monthly Split" : "Calculated EMI"}
+                    </p>
+                    <p
+                      className="font-num text-base font-bold mt-0.5"
+                      style={{ color: "var(--brand-emerald)" }}
+                    >
+                      {formatINR(livePreviewEmi.emi)}/mo
+                    </p>
+                  </div>
+                  <div>
+                    <p style={{ color: "var(--ink-secondary)" }}>Total Interest</p>
+                    <p className="font-num text-sm font-semibold mt-1">
+                      {formatINRCompact(livePreviewEmi.totalInt)}
+                    </p>
+                  </div>
+                  <div>
+                    <p style={{ color: "var(--ink-secondary)" }}>Total Payable</p>
+                    <p className="font-num text-sm font-semibold mt-1">
+                      {formatINRCompact(livePreviewEmi.totalPay)}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid sm:grid-cols-3 gap-3">
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor={`${baseId}-paid`} className="text-sm font-medium">
+                    {isFriendsFamilyForm ? "Installments Paid" : "EMIs Already Paid"}
+                  </label>
+                  <input
+                    id={`${baseId}-paid`}
+                    type="text"
+                    inputMode="numeric"
+                    className="font-num"
+                    value={emisPaid}
+                    onChange={(e) => setEmisPaid(e.target.value)}
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor={`${baseId}-prepaid`} className="text-sm font-medium">
+                    {isFriendsFamilyForm ? "Extra Repaid (₹)" : "Prepayments Made (₹)"}
+                  </label>
+                  <input
+                    id={`${baseId}-prepaid`}
+                    type="text"
+                    inputMode="decimal"
+                    className="font-num"
+                    value={prepaymentsMade}
+                    onChange={(e) => setPrepaymentsMade(e.target.value)}
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor={`${baseId}-acc`} className="text-sm font-medium">
+                    {isFriendsFamilyForm ? "Repayment Account" : "EMI Debit Account"}
+                  </label>
+                  <select
+                    id={`${baseId}-acc`}
+                    value={linkedAccountId}
+                    onChange={(e) => setLinkedAccountId(e.target.value)}
+                  >
+                    <option value="">None linked</option>
+                    {bankAccounts.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </>
+          )}
 
           <div className="flex flex-col gap-1.5">
             <label htmlFor={`${baseId}-notes`} className="text-sm font-medium">
@@ -796,7 +1153,11 @@ export default function LoansPage() {
             <input
               id={`${baseId}-notes`}
               type="text"
-              placeholder="Loan account #, floating rate terms, foreclosure rules"
+              placeholder={
+                isFriendsFamilyForm
+                  ? "Reason, informal payback timeline, or UPI details"
+                  : "Loan account #, floating rate terms, foreclosure rules"
+              }
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
             />
@@ -870,19 +1231,187 @@ export default function LoansPage() {
         </form>
       </ModalDialog>
 
-      {/* Schedule & Prepayment Simulator Modal */}
+      {/* Schedule & Prepayment Simulator / Flexible Repayment Modal */}
       <ModalDialog
         open={Boolean(inspectedSummary)}
         onClose={() => setInspectLoanId(null)}
         title={inspectedSummary ? `${inspectedSummary.loan.name}` : "Loan Schedule"}
         subtitle={
           inspectedSummary
-            ? `${inspectedSummary.loan.lender || "Loan"} · ${inspectedSummary.loan.interest_rate}% p.a. · EMI ${formatINR(inspectedSummary.monthlyEmi)}/mo`
+            ? inspectedSummary.isFlexible
+              ? `${inspectedSummary.loan.lender || "Friend / Family"} · 0% Interest-Free · Flexible repayment`
+              : `${inspectedSummary.loan.lender || "Loan"} · ${inspectedSummary.loan.interest_rate}% p.a. · EMI ${formatINR(inspectedSummary.monthlyEmi)}/mo`
             : undefined
         }
-        maxWidthClass="!w-[min(96vw,840px)]"
+        maxWidthClass={inspectedSummary?.isFlexible ? "!w-[min(95vw,600px)]" : "!w-[min(96vw,840px)]"}
       >
-        {inspectedSummary && (
+        {inspectedSummary && inspectedSummary.isFlexible ? (
+          <div className="space-y-5">
+            <div className="grid grid-cols-3 gap-3">
+              <div
+                className="rounded-xl p-3.5 border"
+                style={{
+                  backgroundColor: "var(--bg-surface-elevated)",
+                  borderColor: "var(--border-subtle)",
+                }}
+              >
+                <p className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--ink-muted)" }}>
+                  Borrowed
+                </p>
+                <p className="font-num text-lg font-bold mt-1">
+                  {formatINR(inspectedSummary.loan.principal_amount)}
+                </p>
+              </div>
+              <div
+                className="rounded-xl p-3.5 border"
+                style={{
+                  backgroundColor: "var(--status-income-soft)",
+                  borderColor: "var(--status-income)",
+                }}
+              >
+                <p className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--status-income)" }}>
+                  Already Repaid
+                </p>
+                <p className="font-num text-lg font-bold mt-1" style={{ color: "var(--status-income)" }}>
+                  {formatINR(inspectedSummary.principalPaid)}
+                </p>
+              </div>
+              <div
+                className="rounded-xl p-3.5 border"
+                style={{
+                  backgroundColor: "var(--accent-gold-soft)",
+                  borderColor: "var(--accent-gold)",
+                }}
+              >
+                <p className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--accent-gold)" }}>
+                  Remaining
+                </p>
+                <p className="font-num text-lg font-bold mt-1" style={{ color: "var(--accent-gold)" }}>
+                  {formatINR(inspectedSummary.remainingPrincipal)}
+                </p>
+              </div>
+            </div>
+
+            {!inspectedSummary.isPaidOff && prepaymentSim && (
+              <>
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor={`${baseId}-sim`} className="text-sm font-medium">
+                    How much are you repaying today? (₹ INR)
+                  </label>
+                  <input
+                    id={`${baseId}-sim`}
+                    type="text"
+                    inputMode="decimal"
+                    className="font-num text-lg font-semibold"
+                    value={simExtraAmount}
+                    onChange={(e) => setSimExtraAmount(e.target.value)}
+                  />
+                  <div className="flex flex-wrap gap-2 mt-1">
+                    {[1000, 5000, 10000, 25000]
+                      .filter((amt) => amt < inspectedSummary.remainingPrincipal)
+                      .map((amt) => (
+                        <button
+                          key={amt}
+                          type="button"
+                          onClick={() => setSimExtraAmount(String(amt))}
+                          className="px-3 py-1 rounded-lg border text-xs font-num font-semibold cursor-pointer"
+                          style={{
+                            borderColor: "var(--border-subtle)",
+                            backgroundColor: "var(--bg-surface-elevated)",
+                          }}
+                        >
+                          {formatINRCompact(amt)}
+                        </button>
+                      ))}
+                    <button
+                      type="button"
+                      onClick={() => setSimExtraAmount(String(inspectedSummary.remainingPrincipal))}
+                      className="px-3 py-1 rounded-lg border text-xs font-num font-semibold cursor-pointer"
+                      style={{
+                        borderColor: "var(--brand-emerald)",
+                        backgroundColor: "var(--brand-emerald-soft)",
+                        color: "var(--brand-emerald)",
+                      }}
+                    >
+                      Full ({formatINRCompact(inspectedSummary.remainingPrincipal)})
+                    </button>
+                  </div>
+                </div>
+
+                {prepaymentSim.extraAmount > 0 && (
+                  <div
+                    className="rounded-xl px-4 py-3 border flex items-center justify-between text-xs"
+                    style={{
+                      backgroundColor: "var(--bg-surface-elevated)",
+                      borderColor: "var(--border-subtle)",
+                    }}
+                  >
+                    <span style={{ color: "var(--ink-secondary)" }}>Remaining Balance After Repayment</span>
+                    <span className="font-num font-bold">
+                      {formatINR(inspectedSummary.remainingPrincipal)} →{" "}
+                      <span style={{ color: "var(--status-income)" }}>
+                        {Math.max(0, inspectedSummary.remainingPrincipal - prepaymentSim.extraAmount) <= 0.5
+                          ? "₹0 (Settled!)"
+                          : formatINR(
+                              Math.max(
+                                0,
+                                inspectedSummary.remainingPrincipal - prepaymentSim.extraAmount
+                              )
+                            )}
+                      </span>
+                    </span>
+                  </div>
+                )}
+
+                <div
+                  className="pt-4 border-t flex flex-col gap-3"
+                  style={{ borderColor: "var(--border-subtle)" }}
+                >
+                  <div className="flex items-center gap-2">
+                    <input
+                      id={`${baseId}-logexp`}
+                      type="checkbox"
+                      checked={alsoLogExpense}
+                      onChange={(e) => setAlsoLogExpense(e.target.checked)}
+                      className="w-4 h-4 min-h-0 cursor-pointer"
+                    />
+                    <label htmlFor={`${baseId}-logexp`} className="text-xs cursor-pointer">
+                      Also record{" "}
+                      {prepaymentSim.extraAmount > 0
+                        ? formatINR(prepaymentSim.extraAmount)
+                        : "repayment"}{" "}
+                      as an expense under Loans &amp; EMIs from linked account
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={prepaymentSim.extraAmount <= 0}
+                      onClick={handleApplyPrepayment}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[40px] rounded-xl text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                      style={{ backgroundColor: "var(--brand-emerald)" }}
+                    >
+                      Record Repayment
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleFullClosure}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[40px] rounded-xl text-xs font-semibold border cursor-pointer"
+                      style={{
+                        borderColor: "var(--accent-gold)",
+                        backgroundColor: "var(--accent-gold-soft)",
+                        color: "var(--ink-primary)",
+                      }}
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" style={{ color: "var(--accent-gold)" }} />
+                      Full Settlement ({formatINRCompact(inspectedSummary.remainingPrincipal)})
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        ) : inspectedSummary ? (
           <div className="space-y-5">
             {/* Tabs */}
             <div
@@ -1129,7 +1658,7 @@ export default function LoansPage() {
               </div>
             )}
           </div>
-        )}
+        ) : null}
       </ModalDialog>
 
       {/* Delete Loan Confirmation */}

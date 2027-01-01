@@ -969,10 +969,10 @@ export function ExecutiveStatementPDF({
                     </Text>
                   </View>
                   <Text style={{ width: "16%", textAlign: "right", fontSize: 7.7, color: COLORS.inkSecondary }}>
-                    {s.loan.interest_rate}% · {s.remainingMonths}m
+                    {s.isFlexible ? "0% · Flex" : `${s.loan.interest_rate}% · ${s.remainingMonths}m`}
                   </Text>
                   <Text style={{ width: "18%", textAlign: "right", fontSize: 7.9, fontWeight: 600 }}>
-                    {formatINR(s.monthlyEmi)}
+                    {s.isFlexible ? "Flexible" : formatINR(s.monthlyEmi)}
                   </Text>
                   <Text style={{ width: "20%", textAlign: "right", fontSize: 8, fontWeight: 700, color: COLORS.expense }}>
                     {formatINR(s.remainingPrincipal)}

@@ -172,13 +172,30 @@ export function TransactionModal({
   // Auto-populate amount, linked account & merchant when picking a loan or EMI/Prepay/Closure kind
   useEffect(() => {
     if (mode !== "loan_payment" || !selectedLoanSummary) return;
+    if (selectedLoanSummary.isFlexible && loanPaymentKind === "emi") {
+      setLoanPaymentKind("prepayment");
+      setAmount("");
+      return;
+    }
     if (selectedLoanSummary.loan.linked_account_id) {
       setAccountId(selectedLoanSummary.loan.linked_account_id);
+    }
+    if (selectedLoanSummary.isFlexible) {
+      if (loanPaymentKind === "full_closure") {
+        setAmount(String(selectedLoanSummary.remainingPrincipal));
+        setMerchant(`${selectedLoanSummary.loan.name} — Full Settlement`);
+      } else {
+        setMerchant(`${selectedLoanSummary.loan.name} — Partial Repayment`);
+      }
+      setPaymentMethod("UPI");
+      return;
     }
     if (loanPaymentKind === "emi") {
       setAmount(String(selectedLoanSummary.monthlyEmi));
       setMerchant(`${selectedLoanSummary.loan.name} — Monthly EMI`);
-      setPaymentMethod("Auto-Debit / NACH");
+      setPaymentMethod(
+        selectedLoanSummary.loan.loan_type === "friends_family" ? "UPI" : "Auto-Debit / NACH"
+      );
     } else if (loanPaymentKind === "full_closure") {
       setAmount(String(selectedLoanSummary.remainingPrincipal));
       setMerchant(`${selectedLoanSummary.loan.name} — Full Loan Closure`);
@@ -385,8 +402,9 @@ export function TransactionModal({
                   >
                     {activeLoanSummaries.map((s) => (
                       <option key={s.loan.id} value={s.loan.id}>
-                        {s.loan.name} — Rem {formatINRCompact(s.remainingPrincipal)} (EMI{" "}
-                        {formatINR(s.monthlyEmi)})
+                        {s.isFlexible
+                          ? `${s.loan.name} — Rem ${formatINRCompact(s.remainingPrincipal)} (0% Flexible)`
+                          : `${s.loan.name} — Rem ${formatINRCompact(s.remainingPrincipal)} (EMI ${formatINR(s.monthlyEmi)})`}
                       </option>
                     ))}
                   </select>
@@ -396,13 +414,21 @@ export function TransactionModal({
                   <legend className="text-xs font-semibold uppercase tracking-wider mb-1.5" style={{ color: "var(--ink-muted)" }}>
                     Loan Payment Type
                   </legend>
-                  <div className="grid grid-cols-3 gap-2">
-                    {(
-                      [
-                        { value: "emi", label: "Monthly EMI" },
-                        { value: "prepayment", label: "Prepayment" },
-                        { value: "full_closure", label: "Full Closure" },
-                      ] as const
+                  <div
+                    className={`grid gap-2 ${
+                      selectedLoanSummary?.isFlexible ? "grid-cols-2" : "grid-cols-3"
+                    }`}
+                  >
+                    {(selectedLoanSummary?.isFlexible
+                      ? ([
+                          { value: "prepayment", label: "Partial Repayment" },
+                          { value: "full_closure", label: "Full Settlement" },
+                        ] as const)
+                      : ([
+                          { value: "emi", label: "Monthly EMI" },
+                          { value: "prepayment", label: "Prepayment" },
+                          { value: "full_closure", label: "Full Closure" },
+                        ] as const)
                     ).map((k) => {
                       const id = `${baseId}-lkind-${k.value}`;
                       const checked = loanPaymentKind === k.value;
@@ -739,7 +765,11 @@ export function TransactionModal({
               ? loanPaymentKind === "emi"
                 ? "Log Loan EMI"
                 : loanPaymentKind === "full_closure"
-                ? "Close Loan in Full"
+                ? selectedLoanSummary?.isFlexible
+                  ? "Settle in Full"
+                  : "Close Loan in Full"
+                : selectedLoanSummary?.isFlexible
+                ? "Record Repayment"
                 : "Record Prepayment"
               : "Save Entry"}
           </button>

@@ -1270,6 +1270,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           dataset?.accounts.find((a) => !a.is_archived)?.id;
         const loanCatId = options?.categoryId ?? (await resolveOrCreateLoanCategoryId());
         if (payAccountId) {
+          const isFriendly = loan.loan_type === "friends_family";
           await addTransaction({
             account_id: payAccountId,
             transfer_to_account_id: null,
@@ -1277,9 +1278,16 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             type: "expense",
             amount: cleanAmt,
             occurred_on: options?.occurredOn || getTodayISO(),
-            merchant: options?.merchant?.trim() || `${loan.name} — Principal Prepayment`,
-            notes: options?.notes?.trim() || `Part-prepayment to ${loan.lender || "Lender"}`,
-            payment_method: options?.paymentMethod || "Bank Transfer (NEFT/IMPS)",
+            merchant:
+              options?.merchant?.trim() ||
+              (isFriendly ? `${loan.name} — Repayment` : `${loan.name} — Principal Prepayment`),
+            notes:
+              options?.notes?.trim() ||
+              (isFriendly
+                ? `Repayment to ${loan.lender || "Friend / Family"}`
+                : `Part-prepayment to ${loan.lender || "Lender"}`),
+            payment_method:
+              options?.paymentMethod || (isFriendly ? "UPI" : "Bank Transfer (NEFT/IMPS)"),
           });
         }
       }
@@ -1323,6 +1331,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           dataset?.accounts.find((a) => !a.is_archived)?.id;
         const loanCatId = options?.categoryId ?? (await resolveOrCreateLoanCategoryId());
         if (payAccountId) {
+          const isFriendly = loan.loan_type === "friends_family";
           await addTransaction({
             account_id: payAccountId,
             transfer_to_account_id: null,
@@ -1330,11 +1339,16 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             type: "expense",
             amount: cleanPayoff,
             occurred_on: options?.occurredOn || getTodayISO(),
-            merchant: options?.merchant?.trim() || `${loan.name} — Full Loan Closure`,
+            merchant:
+              options?.merchant?.trim() ||
+              (isFriendly ? `${loan.name} — Full Settlement` : `${loan.name} — Full Loan Closure`),
             notes:
               options?.notes?.trim() ||
-              `Full foreclosure / closure with ${loan.lender || "Lender"}`,
-            payment_method: options?.paymentMethod || "Bank Transfer (NEFT/IMPS)",
+              (isFriendly
+                ? `Full settlement with ${loan.lender || "Friend / Family"}`
+                : `Full foreclosure / closure with ${loan.lender || "Lender"}`),
+            payment_method:
+              options?.paymentMethod || (isFriendly ? "UPI" : "Bank Transfer (NEFT/IMPS)"),
           });
         }
       }

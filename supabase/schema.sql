@@ -278,7 +278,7 @@ create table if not exists public.loans (
   user_id uuid not null references auth.users(id) on delete cascade,
   name text not null,
   lender text not null default '',
-  loan_type text not null check (loan_type in ('home', 'car', 'personal', 'education', 'gold', 'credit_emi', 'other')),
+  loan_type text not null check (loan_type in ('home', 'car', 'personal', 'education', 'gold', 'credit_emi', 'friends_family', 'other')),
   principal_amount numeric(14, 2) not null check (principal_amount > 0),
   interest_rate numeric(6, 3) not null default 0 check (interest_rate >= 0 and interest_rate <= 100),
   tenure_months integer not null check (tenure_months > 0 and tenure_months <= 600),

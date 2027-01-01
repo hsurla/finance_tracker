@@ -77,12 +77,33 @@ interface FinanceContextValue {
   updateGoal: (id: string, patch: Partial<SavingsGoal>) => Promise<void>;
   deleteGoal: (id: string) => Promise<void>;
   contributeToGoal: (id: string, deltaAmount: number) => Promise<void>;
-  // Loans & EMIs (TSK-65)
+  // Loans & EMIs (TSK-65 / TSK-67)
   addLoan: (input: Omit<Loan, "id" | "user_id" | "created_at">) => Promise<void>;
   updateLoan: (id: string, patch: Partial<Loan>) => Promise<void>;
   deleteLoan: (id: string) => Promise<void>;
-  logLoanEmiPayment: (loan: Loan) => Promise<void>;
-  recordLoanPrepayment: (loan: Loan, extraAmount: number, alsoLogExpense: boolean) => Promise<void>;
+  logLoanEmiPayment: (
+    loan: Loan,
+    options?: {
+      accountId?: string;
+      amount?: number;
+      occurredOn?: string;
+      merchant?: string;
+      paymentMethod?: string;
+      notes?: string;
+    }
+  ) => Promise<void>;
+  recordLoanPrepayment: (
+    loan: Loan,
+    extraAmount: number,
+    alsoLogExpense: boolean,
+    options?: {
+      accountId?: string;
+      occurredOn?: string;
+      merchant?: string;
+      paymentMethod?: string;
+      notes?: string;
+    }
+  ) => Promise<void>;
 }
 
 const FinanceContext = createContext<FinanceContextValue | null>(null);
@@ -1117,17 +1138,32 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logLoanEmiPayment = useCallback(
-    async (loan: Loan) => {
+    async (
+      loan: Loan,
+      options?: {
+        accountId?: string;
+        amount?: number;
+        occurredOn?: string;
+        merchant?: string;
+        paymentMethod?: string;
+        notes?: string;
+      }
+    ) => {
       const summary = computeLoanSummary(loan);
-      if (summary.isPaidOff || summary.monthlyEmi <= 0) return;
+      const payAmount =
+        options?.amount && options.amount > 0 ? options.amount : summary.monthlyEmi;
+      if (summary.isPaidOff || payAmount <= 0) return;
 
       const payAccountId =
+        options?.accountId ||
         loan.linked_account_id ||
         dataset?.accounts.find((a) => !a.is_archived && a.type === "bank")?.id ||
         dataset?.accounts.find((a) => !a.is_archived)?.id;
 
       const housingCat = dataset?.categories.find(
-        (c) => c.type === "expense" && (c.name.toLowerCase().includes("housing") || c.name.toLowerCase().includes("bill"))
+        (c) =>
+          c.type === "expense" &&
+          (c.name.toLowerCase().includes("housing") || c.name.toLowerCase().includes("bill"))
       );
       const fallbackCat = dataset?.categories.find((c) => c.type === "expense");
 
@@ -1137,11 +1173,13 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           transfer_to_account_id: null,
           category_id: housingCat?.id ?? fallbackCat?.id ?? null,
           type: "expense",
-          amount: summary.monthlyEmi,
-          occurred_on: getTodayISO(),
-          merchant: `${loan.name} — Monthly EMI`,
-          notes: `${loan.lender || "Loan"} EMI #${loan.emis_paid + 1} (${loan.interest_rate}% p.a.)`,
-          payment_method: "Auto-Debit / NACH",
+          amount: Math.round(payAmount * 100) / 100,
+          occurred_on: options?.occurredOn || getTodayISO(),
+          merchant: options?.merchant?.trim() || `${loan.name} — Monthly EMI`,
+          notes:
+            options?.notes?.trim() ||
+            `${loan.lender || "Loan"} EMI #${loan.emis_paid + 1} (${loan.interest_rate}% p.a.)`,
+          payment_method: options?.paymentMethod || "Auto-Debit / NACH",
         });
       }
 
@@ -1156,12 +1194,24 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   );
 
   const recordLoanPrepayment = useCallback(
-    async (loan: Loan, extraAmount: number, alsoLogExpense: boolean) => {
+    async (
+      loan: Loan,
+      extraAmount: number,
+      alsoLogExpense: boolean,
+      options?: {
+        accountId?: string;
+        occurredOn?: string;
+        merchant?: string;
+        paymentMethod?: string;
+        notes?: string;
+      }
+    ) => {
       const cleanAmt = Math.max(0, Math.round(extraAmount * 100) / 100);
       if (cleanAmt <= 0) return;
 
       if (alsoLogExpense) {
         const payAccountId =
+          options?.accountId ||
           loan.linked_account_id ||
           dataset?.accounts.find((a) => !a.is_archived && a.type === "bank")?.id ||
           dataset?.accounts.find((a) => !a.is_archived)?.id;
@@ -1173,10 +1223,10 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             category_id: fallbackCat?.id ?? null,
             type: "expense",
             amount: cleanAmt,
-            occurred_on: getTodayISO(),
-            merchant: `${loan.name} — Principal Prepayment`,
-            notes: `Part-prepayment to ${loan.lender || "Lender"}`,
-            payment_method: "Bank Transfer (NEFT/IMPS)",
+            occurred_on: options?.occurredOn || getTodayISO(),
+            merchant: options?.merchant?.trim() || `${loan.name} — Principal Prepayment`,
+            notes: options?.notes?.trim() || `Part-prepayment to ${loan.lender || "Lender"}`,
+            payment_method: options?.paymentMethod || "Bank Transfer (NEFT/IMPS)",
           });
         }
       }

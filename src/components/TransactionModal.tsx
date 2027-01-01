@@ -622,6 +622,47 @@ export function TransactionModal({
           )}
         </div>
 
+        {/* Guardrail when user selects a Pay Later / Credit Card account in Income mode */}
+        {mode === "income" && selectedAccount && isCreditLikeAccount(selectedAccount.type) && (
+          <div
+            className="rounded-xl px-3.5 py-3 border text-xs space-y-2"
+            style={{
+              backgroundColor: "var(--accent-gold-soft)",
+              borderColor: "var(--accent-gold)",
+            }}
+          >
+            <p className="leading-snug" style={{ color: "var(--ink-primary)" }}>
+              <strong>Paying off {selectedAccount.name}?</strong> Recording a bill payment as{" "}
+              <strong>Income</strong> marks it as credited earnings (+₹) and won&apos;t deduct from
+              your bank account. Use <strong>Transfer</strong> instead (unless this is an actual
+              cashback or merchant refund).
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                const bankAcc =
+                  activeAccounts.find((a) => a.type === "bank") ??
+                  activeAccounts.find((a) => !isCreditLikeAccount(a.type)) ??
+                  activeAccounts.find((a) => a.id !== selectedAccount.id);
+                setMode("transfer");
+                if (bankAcc) setAccountId(bankAcc.id);
+                setTransferToAccountId(selectedAccount.id);
+                if (!merchant.trim()) {
+                  setMerchant(`${selectedAccount.name} Bill Payment`);
+                }
+                if (paymentMethod === "Pay Later" || paymentMethod === "Credit Card") {
+                  setPaymentMethod("UPI");
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white cursor-pointer"
+              style={{ backgroundColor: "var(--brand-emerald)" }}
+            >
+              <ArrowLeftRight className="w-3.5 h-3.5" />
+              Switch to Bill Payment Transfer
+            </button>
+          </div>
+        )}
+
         {/* Live Account & Loan Balance Impact Preview */}
         {!editing && selectedAccount && parsedPreviewAmount > 0 && (
           <div

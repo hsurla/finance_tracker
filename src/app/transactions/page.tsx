@@ -18,6 +18,7 @@ import { CsvImportModal } from "@/components/CsvImportModal";
 import { ModalDialog } from "@/components/ModalDialog";
 import { TransactionModal } from "@/components/TransactionModal";
 import { useFinance } from "@/context/FinanceContext";
+import { isCreditLikeAccount } from "@/lib/analytics";
 import { exportTransactionsToCSV } from "@/lib/csv";
 import { formatINR, formatShortDate } from "@/lib/format";
 import type { Transaction } from "@/types/finance";
@@ -384,11 +385,19 @@ export default function TransactionsPage() {
                           <span
                             className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full"
                             style={{
-                              backgroundColor: "var(--status-transfer-soft)",
-                              color: "var(--status-transfer)",
+                              backgroundColor:
+                                toAcc && isCreditLikeAccount(toAcc.type)
+                                  ? "var(--accent-gold-soft)"
+                                  : "var(--status-transfer-soft)",
+                              color:
+                                toAcc && isCreditLikeAccount(toAcc.type)
+                                  ? "var(--accent-gold)"
+                                  : "var(--status-transfer)",
                             }}
                           >
-                            Account Transfer
+                            {toAcc && isCreditLikeAccount(toAcc.type)
+                              ? "Bill Payment"
+                              : "Account Transfer"}
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-2 text-xs font-medium">

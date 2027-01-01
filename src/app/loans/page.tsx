@@ -93,7 +93,10 @@ export default function LoansPage() {
   }
 
   const bankAccounts = useMemo(
-    () => accounts.filter((a) => !a.is_archived && a.type !== "credit_card"),
+    () =>
+      accounts.filter(
+        (a) => !a.is_archived && a.type !== "credit_card" && a.type !== "pay_later"
+      ),
     [accounts]
   );
 

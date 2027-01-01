@@ -1,5 +1,6 @@
 import type {
   Account,
+  AccountType,
   AccountWithBalance,
   Budget,
   Category,
@@ -8,6 +9,10 @@ import type {
   Transaction,
 } from "@/types/finance";
 import { formatMonthShort, getRecentMonthKeys } from "./format";
+
+export function isCreditLikeAccount(type: AccountType): boolean {
+  return type === "credit_card" || type === "pay_later";
+}
 
 export function computeAccountsWithBalances(
   accounts: Account[],
@@ -51,7 +56,7 @@ export function computeNetWorth(accountsWithBalances: AccountWithBalance[]) {
 
   for (const acc of accountsWithBalances) {
     if (acc.is_archived) continue;
-    if (acc.type === "credit_card") {
+    if (isCreditLikeAccount(acc.type)) {
       if (acc.current_balance < 0) {
         liabilities += Math.abs(acc.current_balance);
       } else {

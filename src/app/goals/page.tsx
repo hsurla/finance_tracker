@@ -14,7 +14,7 @@ import {
 import { AppShell } from "@/components/AppShell";
 import { ModalDialog } from "@/components/ModalDialog";
 import { useFinance } from "@/context/FinanceContext";
-import { computeGoalProgress } from "@/lib/analytics";
+import { computeGoalProgress, isCreditLikeAccount } from "@/lib/analytics";
 import { formatINR, formatShortDate } from "@/lib/format";
 import type { SavingsGoal } from "@/types/finance";
 
@@ -442,7 +442,7 @@ export default function GoalsPage() {
               >
                 <option value="">Track manually</option>
                 {accountsWithBalances
-                  .filter((a) => !a.is_archived && a.type !== "credit_card")
+                  .filter((a) => !a.is_archived && !isCreditLikeAccount(a.type))
                   .map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.name} ({formatINR(a.current_balance)})

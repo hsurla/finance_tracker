@@ -98,6 +98,7 @@ export const ACCOUNT_TYPE_LABELS: Record<string, string> = {
   bank: "Bank Account",
   cash: "Cash Reserve",
   credit_card: "Credit Card",
+  pay_later: "Pay Later / BNPL",
   upi_wallet: "UPI & Digital Wallet",
   investment: "Investment & FD",
 };
@@ -106,6 +107,7 @@ export const PAYMENT_METHODS = [
   "UPI",
   "Bank Transfer (NEFT/IMPS)",
   "Credit Card",
+  "Pay Later",
   "Debit Card",
   "Cash",
   "Auto-Debit / NACH",

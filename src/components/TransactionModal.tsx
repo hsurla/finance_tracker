@@ -545,7 +545,20 @@ export function TransactionModal({
               name="account_id"
               required
               value={accountId}
-              onChange={(e) => setAccountId(e.target.value)}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setAccountId(nextId);
+                if (!editing && mode === "expense") {
+                  const nextAcc = activeAccounts.find((a) => a.id === nextId);
+                  if (nextAcc?.type === "pay_later") {
+                    setPaymentMethod("Pay Later");
+                  } else if (nextAcc?.type === "credit_card") {
+                    setPaymentMethod("Credit Card");
+                  } else if (paymentMethod === "Pay Later" || paymentMethod === "Credit Card") {
+                    setPaymentMethod("UPI");
+                  }
+                }
+              }}
             >
               {activeAccounts.map((acc) => (
                 <option key={acc.id} value={acc.id}>

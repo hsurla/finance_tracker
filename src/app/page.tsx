@@ -10,6 +10,7 @@ import {
   CalendarClock,
   ChevronLeft,
   ChevronRight,
+  Clock,
   CreditCard,
   FileText,
   Landmark,
@@ -41,6 +42,7 @@ import {
   computeMonthlyTrend,
   computeNetWorth,
   daysBetweenISO,
+  isCreditLikeAccount,
 } from "@/lib/analytics";
 import {
   ACCOUNT_TYPE_LABELS,
@@ -86,7 +88,7 @@ export default function DashboardPage() {
   const primaryBankAccount = useMemo(
     () =>
       accountsWithBalances.find((a) => !a.is_archived && a.type === "bank") ??
-      accountsWithBalances.find((a) => !a.is_archived && a.type !== "credit_card"),
+      accountsWithBalances.find((a) => !a.is_archived && !isCreditLikeAccount(a.type)),
     [accountsWithBalances]
   );
 
@@ -98,7 +100,7 @@ export default function DashboardPage() {
 
   const cardAlerts = useMemo(() => {
     return accountsWithBalances
-      .filter((a) => !a.is_archived && a.type === "credit_card")
+      .filter((a) => !a.is_archived && isCreditLikeAccount(a.type))
       .map((a) => computeCreditCardMetrics(a, transactions))
       .filter(
         (m) =>
@@ -521,15 +523,16 @@ export default function DashboardPage() {
               const Icon =
                 acc.type === "credit_card"
                   ? CreditCard
+                  : acc.type === "pay_later"
+                  ? Clock
                   : acc.type === "investment"
                   ? TrendingUp
                   : acc.type === "bank"
                   ? Landmark
                   : Wallet;
-              const cc =
-                acc.type === "credit_card"
-                  ? computeCreditCardMetrics(acc, transactions)
-                  : null;
+              const cc = isCreditLikeAccount(acc.type)
+                ? computeCreditCardMetrics(acc, transactions)
+                : null;
               return (
                 <div key={acc.id} className="ledger-card p-4 flex flex-col justify-between">
                   <div className="flex items-start justify-between gap-2">
@@ -667,7 +670,9 @@ export default function DashboardPage() {
               <div className="flex items-center justify-between mb-3.5">
                 <div className="flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4" style={{ color: "var(--status-expense)" }} />
-                  <h2 className="font-editorial text-lg font-semibold">Credit Card Alerts</h2>
+                  <h2 className="font-editorial text-lg font-semibold">
+                    Credit &amp; Pay Later Alerts
+                  </h2>
                 </div>
                 <Link
                   href="/accounts"

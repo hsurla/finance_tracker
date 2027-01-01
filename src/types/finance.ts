@@ -2,6 +2,7 @@ export type AccountType =
   | "bank"
   | "cash"
   | "credit_card"
+  | "pay_later"
   | "upi_wallet"
   | "investment";
 

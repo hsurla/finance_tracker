@@ -19,7 +19,7 @@ create table if not exists public.accounts (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
   name text not null,
-  type text not null check (type in ('bank', 'cash', 'credit_card', 'upi_wallet', 'investment')),
+  type text not null check (type in ('bank', 'cash', 'credit_card', 'pay_later', 'upi_wallet', 'investment')),
   institution text not null default '',
   opening_balance numeric(14, 2) not null default 0,
   color text not null default '#0F4C3A',

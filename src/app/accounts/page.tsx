@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   CalendarClock,
+  Clock,
   CreditCard,
   Landmark,
   Pencil,
@@ -17,7 +18,7 @@ import { AppShell } from "@/components/AppShell";
 import { ModalDialog } from "@/components/ModalDialog";
 import { TransactionModal } from "@/components/TransactionModal";
 import { useFinance } from "@/context/FinanceContext";
-import { computeCreditCardMetrics, computeNetWorth } from "@/lib/analytics";
+import { computeCreditCardMetrics, computeNetWorth, isCreditLikeAccount } from "@/lib/analytics";
 import { ACCOUNT_TYPE_LABELS, formatINR, formatShortDate } from "@/lib/format";
 import type { Account, AccountType } from "@/types/finance";
 
@@ -62,7 +63,7 @@ export default function AccountsPage() {
   const primaryBankAccount = useMemo(
     () =>
       accountsWithBalances.find((a) => !a.is_archived && a.type === "bank") ??
-      accountsWithBalances.find((a) => !a.is_archived && a.type !== "credit_card"),
+      accountsWithBalances.find((a) => !a.is_archived && !isCreditLikeAccount(a.type)),
     [accountsWithBalances]
   );
 
@@ -107,7 +108,7 @@ export default function AccountsPage() {
     setError(null);
     const parsedBal = Number(openingBalance.replace(/,/g, "").trim());
     if (!Number.isFinite(parsedBal)) {
-      setError("Please enter a valid opening balance (use negative for credit card dues).");
+      setError("Please enter a valid opening balance (use negative for unpaid card or Pay Later dues).");
       return;
     }
 
@@ -115,11 +116,15 @@ export default function AccountsPage() {
     let parsedStmtDay: number | null = null;
     let parsedDueDay: number | null = null;
 
-    if (type === "credit_card") {
+    if (isCreditLikeAccount(type)) {
       if (creditLimit.trim()) {
         const val = Number(creditLimit.replace(/,/g, "").trim());
         if (!Number.isFinite(val) || val <= 0) {
-          setError("Credit limit must be a positive INR amount.");
+          setError(
+            type === "pay_later"
+              ? "Pay Later limit must be a positive INR amount."
+              : "Credit limit must be a positive INR amount."
+          );
           return;
         }
         parsedLimit = Math.round(val * 100) / 100;
@@ -179,7 +184,7 @@ export default function AccountsPage() {
           </p>
           <h1 className="font-editorial text-3xl font-semibold mt-1">Accounts &amp; Wallets</h1>
           <p className="text-sm mt-1" style={{ color: "var(--ink-secondary)" }}>
-            Track banks, UPI wallets, credit card billing cycles, limits, and liquid investments.
+            Track banks, UPI wallets, credit cards, Pay Later accounts, and liquid investments.
           </p>
         </div>
 
@@ -245,7 +250,7 @@ export default function AccountsPage() {
             {formatINR(netWorth.liabilities)}
           </p>
           <p className="text-xs mt-1.5" style={{ color: "var(--ink-muted)" }}>
-            Outstanding credit card dues &amp; overdrafts
+            Outstanding credit card, Pay Later dues &amp; overdrafts
           </p>
         </div>
       </div>
@@ -256,14 +261,17 @@ export default function AccountsPage() {
           const Icon =
             acc.type === "credit_card"
               ? CreditCard
+              : acc.type === "pay_later"
+              ? Clock
               : acc.type === "investment"
               ? TrendingUp
               : acc.type === "bank"
               ? Landmark
               : Wallet;
 
-          const ccMetrics =
-            acc.type === "credit_card" ? computeCreditCardMetrics(acc, transactions) : null;
+          const ccMetrics = isCreditLikeAccount(acc.type)
+            ? computeCreditCardMetrics(acc, transactions)
+            : null;
 
           const utilColor =
             ccMetrics?.utilizationStatus === "high"
@@ -298,7 +306,11 @@ export default function AccountsPage() {
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <p className="text-xs uppercase tracking-wider font-semibold" style={{ color: "var(--ink-muted)" }}>
-                        {acc.type === "credit_card" ? "Outstanding Balance" : "Current Balance"}
+                        {acc.type === "pay_later"
+                          ? "Outstanding Due"
+                          : acc.type === "credit_card"
+                          ? "Outstanding Balance"
+                          : "Current Balance"}
                       </p>
                       <p
                         className="font-num text-3xl font-semibold mt-1"
@@ -344,7 +356,7 @@ export default function AccountsPage() {
                         <>
                           <div className="flex items-center justify-between text-xs">
                             <span className="font-medium inline-flex items-center gap-1.5">
-                              Credit Utilization
+                              {acc.type === "pay_later" ? "Limit Utilization" : "Credit Utilization"}
                               {ccMetrics.utilizationPct >= 30 && (
                                 <AlertTriangle
                                   className="w-3.5 h-3.5"
@@ -389,7 +401,8 @@ export default function AccountsPage() {
                         </>
                       ) : (
                         <p className="text-xs" style={{ color: "var(--ink-secondary)" }}>
-                          Edit this card to set a <strong>credit limit</strong>,{" "}
+                          Edit this {acc.type === "pay_later" ? "Pay Later account" : "card"} to set
+                          a <strong>{acc.type === "pay_later" ? "spending limit" : "credit limit"}</strong>,{" "}
                           <strong>statement day</strong>, and <strong>due day</strong> for
                           utilization warnings and payment countdowns.
                         </p>
@@ -433,7 +446,7 @@ export default function AccountsPage() {
                         style={{ backgroundColor: "var(--brand-emerald)" }}
                       >
                         <CreditCard className="w-3.5 h-3.5" />
-                        Pay Card Bill
+                        {acc.type === "pay_later" ? "Pay Bill" : "Pay Card Bill"}
                       </button>
                     ) : (
                       <button
@@ -500,7 +513,11 @@ export default function AccountsPage() {
               type="text"
               required
               autoFocus
-              placeholder="e.g. HDFC Savings, Axis Magnus, Petty Cash"
+              placeholder={
+                type === "pay_later"
+                  ? "e.g. Amazon Pay Later, Flipkart Pay Later, Simpl"
+                  : "e.g. HDFC Savings, Axis Magnus, Petty Cash"
+              }
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
@@ -520,18 +537,23 @@ export default function AccountsPage() {
                 <option value="upi_wallet">UPI &amp; Digital Wallet</option>
                 <option value="cash">Cash Reserve</option>
                 <option value="credit_card">Credit Card</option>
+                <option value="pay_later">Pay Later / BNPL (Amazon, Flipkart)</option>
                 <option value="investment">Investment &amp; FD</option>
               </select>
             </div>
 
             <div className="flex flex-col gap-1.5">
               <label htmlFor={`${baseId}-inst`} className="text-sm font-medium">
-                Institution / Bank
+                {type === "pay_later" ? "Provider / Platform" : "Institution / Bank"}
               </label>
               <input
                 id={`${baseId}-inst`}
                 type="text"
-                placeholder="e.g. HDFC Bank, SBI, Zerodha"
+                placeholder={
+                  type === "pay_later"
+                    ? "e.g. Amazon Pay, Flipkart, Simpl, LazyPay"
+                    : "e.g. HDFC Bank, SBI, Zerodha"
+                }
                 value={institution}
                 onChange={(e) => setInstitution(e.target.value)}
               />
@@ -553,13 +575,13 @@ export default function AccountsPage() {
               onChange={(e) => setOpeningBalance(e.target.value)}
             />
             <p className="text-xs" style={{ color: "var(--ink-muted)" }}>
-              Tip: For a credit card with an existing unpaid balance, enter a negative number (e.g.{" "}
-              <code>-8500</code>).
+              Tip: For a credit card or Pay Later account with an existing unpaid due, enter a
+              negative number (e.g. <code>-2500</code>). Leave <code>0</code> if fully paid.
             </p>
           </div>
 
-          {/* TSK-56 Credit Card Billing Cycle Fields */}
-          {type === "credit_card" && (
+          {/* Credit Card / Pay Later Limit & Billing Cycle Fields */}
+          {isCreditLikeAccount(type) && (
             <fieldset
               className="p-4 rounded-xl border space-y-3"
               style={{
@@ -568,33 +590,35 @@ export default function AccountsPage() {
               }}
             >
               <legend className="text-xs font-semibold uppercase tracking-wider px-1" style={{ color: "var(--accent-gold)" }}>
-                Credit Card Limit &amp; Billing Cycle
+                {type === "pay_later"
+                  ? "Pay Later Limit & Billing Cycle"
+                  : "Credit Card Limit & Billing Cycle"}
               </legend>
               <div className="grid sm:grid-cols-3 gap-3">
                 <div className="flex flex-col gap-1">
                   <label htmlFor={`${baseId}-limit`} className="text-xs font-medium">
-                    Credit Limit (₹)
+                    {type === "pay_later" ? "Pay Later Limit (₹)" : "Credit Limit (₹)"}
                   </label>
                   <input
                     id={`${baseId}-limit`}
                     type="text"
                     inputMode="decimal"
                     className="font-num"
-                    placeholder="200000"
+                    placeholder={type === "pay_later" ? "20000" : "200000"}
                     value={creditLimit}
                     onChange={(e) => setCreditLimit(e.target.value)}
                   />
                 </div>
                 <div className="flex flex-col gap-1">
                   <label htmlFor={`${baseId}-stmt`} className="text-xs font-medium">
-                    Statement Day (1–31)
+                    {type === "pay_later" ? "Bill Day (1–31)" : "Statement Day (1–31)"}
                   </label>
                   <input
                     id={`${baseId}-stmt`}
                     type="text"
                     inputMode="numeric"
                     className="font-num"
-                    placeholder="15"
+                    placeholder={type === "pay_later" ? "1" : "15"}
                     value={statementDay}
                     onChange={(e) => setStatementDay(e.target.value)}
                   />

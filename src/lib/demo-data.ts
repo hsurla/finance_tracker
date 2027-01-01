@@ -91,6 +91,7 @@ export function createDemoDataset(): FinanceDataset {
     { id: "cat-freelance", user_id: userId, name: "Consulting & Bonus", type: "income" as const, icon: "sparkles", color: "#2B7A63", is_default: true },
     { id: "cat-dividends", user_id: userId, name: "Investments & Interest", type: "income" as const, icon: "trending-up", color: "#B58931", is_default: true },
     { id: "cat-rent", user_id: userId, name: "Housing & Rent", type: "expense" as const, icon: "home", color: "#0F4C3A", is_default: true },
+    { id: "cat-loans", user_id: userId, name: "Loans & EMIs", type: "expense" as const, icon: "building-2", color: "#7B3F3F", is_default: true },
     { id: "cat-groceries", user_id: userId, name: "Groceries & Essentials", type: "expense" as const, icon: "shopping-basket", color: "#2D6A4F", is_default: true },
     { id: "cat-dining", user_id: userId, name: "Dining & Coffee", type: "expense" as const, icon: "utensils", color: "#C59B42", is_default: true },
     { id: "cat-transport", user_id: userId, name: "Transport & Fuel", type: "expense" as const, icon: "car", color: "#3D6A8A", is_default: true },

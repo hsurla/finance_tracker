@@ -255,6 +255,7 @@ const KEYWORD_CATEGORY_RULES: Array<{
   { type: "expense", keywords: ["indigo", "air india", "vistara", "irctc", "makemytrip", "airbnb", "hotel", "resort", "homestay", "goibibo"], categoryMatch: ["travel", "leisure"] },
   { type: "expense", keywords: ["amazon", "flipkart", "myntra", "uniqlo", "westside", "zara", "nykaa", "croma", "decathlon"], categoryMatch: ["shopping", "lifestyle"] },
   { type: "expense", keywords: ["rent", "nobroker", "lease", "maintenance", "society"], categoryMatch: ["housing", "rent"] },
+  { type: "expense", keywords: ["emi", "loan", "foreclosure", "prepayment", "bajaj finserv", "home loan", "car loan"], categoryMatch: ["loan", "emi"] },
 ];
 
 export function autoClassifyCategory(

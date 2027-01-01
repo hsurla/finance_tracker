@@ -182,6 +182,7 @@ begin
     (new.id, 'Freelance & Consulting', 'income', 'sparkles', '#2B7A63', true),
     (new.id, 'Investments & Dividends', 'income', 'trending-up', '#B58931', true),
     (new.id, 'Housing & Rent', 'expense', 'home', '#1B4D3E', true),
+    (new.id, 'Loans & EMIs', 'expense', 'building-2', '#7B3F3F', true),
     (new.id, 'Groceries & Essentials', 'expense', 'shopping-basket', '#2D6A4F', true),
     (new.id, 'Dining & Coffee', 'expense', 'utensils', '#C59B42', true),
     (new.id, 'Transport & Fuel', 'expense', 'car', '#4A6FA5', true),

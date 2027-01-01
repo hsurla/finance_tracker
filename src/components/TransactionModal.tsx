@@ -152,9 +152,18 @@ export function TransactionModal({
     activeLoanSummaries,
   ]);
 
-  // Keep category synced when switching income/expense
+  // Keep category synced when switching mode (pre-select 'Loans & EMIs' in loan_payment mode)
   useEffect(() => {
-    if (mode === "transfer" || mode === "loan_payment") return;
+    if (mode === "transfer") return;
+    if (mode === "loan_payment") {
+      const loanCat = filteredCategories.find(
+        (c) => c.name.toLowerCase().includes("loan") || c.name.toLowerCase().includes("emi")
+      );
+      if (loanCat) {
+        setCategoryId(loanCat.id);
+        return;
+      }
+    }
     if (!filteredCategories.some((c) => c.id === categoryId)) {
       setCategoryId(filteredCategories[0]?.id ?? "");
     }
@@ -204,6 +213,7 @@ export function TransactionModal({
         if (loanPaymentKind === "emi") {
           await logLoanEmiPayment(selectedLoanSummary.loan, {
             accountId,
+            categoryId: categoryId || null,
             amount: parsedAmount,
             occurredOn,
             merchant,
@@ -213,6 +223,7 @@ export function TransactionModal({
         } else if (loanPaymentKind === "full_closure") {
           await closeLoanFull(selectedLoanSummary.loan, parsedAmount, true, {
             accountId,
+            categoryId: categoryId || null,
             occurredOn,
             merchant,
             paymentMethod,
@@ -221,6 +232,7 @@ export function TransactionModal({
         } else {
           await recordLoanPrepayment(selectedLoanSummary.loan, parsedAmount, true, {
             accountId,
+            categoryId: categoryId || null,
             occurredOn,
             merchant,
             paymentMethod,
@@ -492,7 +504,7 @@ export function TransactionModal({
           />
         </div>
 
-        <div className={`grid gap-4 ${mode === "loan_payment" ? "sm:grid-cols-1" : "sm:grid-cols-2"}`}>
+        <div className="grid sm:grid-cols-2 gap-4">
           <div className="flex flex-col gap-1.5">
             <label htmlFor={`${baseId}-account`} className="text-sm font-medium">
               {mode === "transfer"
@@ -536,7 +548,7 @@ export function TransactionModal({
                 ))}
               </select>
             </div>
-          ) : mode !== "loan_payment" ? (
+          ) : (
             <div className="flex flex-col gap-1.5">
               <label htmlFor={`${baseId}-category`} className="text-sm font-medium">
                 Category <span aria-hidden="true">*</span>
@@ -555,7 +567,7 @@ export function TransactionModal({
                 ))}
               </select>
             </div>
-          ) : null}
+          )}
         </div>
 
         {/* Live Account & Loan Balance Impact Preview */}

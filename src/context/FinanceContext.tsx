@@ -85,6 +85,7 @@ interface FinanceContextValue {
     loan: Loan,
     options?: {
       accountId?: string;
+      categoryId?: string | null;
       amount?: number;
       occurredOn?: string;
       merchant?: string;
@@ -98,6 +99,7 @@ interface FinanceContextValue {
     alsoLogExpense: boolean,
     options?: {
       accountId?: string;
+      categoryId?: string | null;
       occurredOn?: string;
       merchant?: string;
       paymentMethod?: string;
@@ -110,6 +112,7 @@ interface FinanceContextValue {
     alsoLogExpense: boolean,
     options?: {
       accountId?: string;
+      categoryId?: string | null;
       occurredOn?: string;
       merchant?: string;
       paymentMethod?: string;
@@ -1149,11 +1152,53 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     [mode, mutateDemo]
   );
 
+  const resolveOrCreateLoanCategoryId = useCallback(async (): Promise<string | null> => {
+    const existing = dataset?.categories.find(
+      (c) =>
+        c.type === "expense" &&
+        (c.name.toLowerCase().includes("loan") || c.name.toLowerCase().includes("emi"))
+    );
+    if (existing) return existing.id;
+
+    if (mode === "demo") {
+      const created: Category = {
+        id: makeLocalId("cat"),
+        user_id: dataset?.profile.id ?? "demo-user-001",
+        name: "Loans & EMIs",
+        type: "expense",
+        icon: "building-2",
+        color: "#7B3F3F",
+        is_default: true,
+      };
+      mutateDemo((prev) => ({ ...prev, categories: [...prev.categories, created] }));
+      return created.id;
+    }
+
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase || !dataset?.profile) return null;
+    const { data, error: err } = await supabase
+      .from("categories")
+      .insert({
+        user_id: dataset.profile.id,
+        name: "Loans & EMIs",
+        type: "expense",
+        icon: "building-2",
+        color: "#7B3F3F",
+        is_default: true,
+      })
+      .select()
+      .single();
+    if (err || !data) return null;
+    setDataset((prev) => (prev ? { ...prev, categories: [...prev.categories, data] } : prev));
+    return data.id;
+  }, [dataset?.categories, dataset?.profile, mode, mutateDemo]);
+
   const logLoanEmiPayment = useCallback(
     async (
       loan: Loan,
       options?: {
         accountId?: string;
+        categoryId?: string | null;
         amount?: number;
         occurredOn?: string;
         merchant?: string;
@@ -1172,18 +1217,13 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         dataset?.accounts.find((a) => !a.is_archived && a.type === "bank")?.id ||
         dataset?.accounts.find((a) => !a.is_archived)?.id;
 
-      const housingCat = dataset?.categories.find(
-        (c) =>
-          c.type === "expense" &&
-          (c.name.toLowerCase().includes("housing") || c.name.toLowerCase().includes("bill"))
-      );
-      const fallbackCat = dataset?.categories.find((c) => c.type === "expense");
+      const loanCatId = options?.categoryId ?? (await resolveOrCreateLoanCategoryId());
 
       if (payAccountId) {
         await addTransaction({
           account_id: payAccountId,
           transfer_to_account_id: null,
-          category_id: housingCat?.id ?? fallbackCat?.id ?? null,
+          category_id: loanCatId,
           type: "expense",
           amount: Math.round(payAmount * 100) / 100,
           occurred_on: options?.occurredOn || getTodayISO(),
@@ -1202,7 +1242,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         is_closed: afterSummary.remainingPrincipal <= 0.5,
       });
     },
-    [dataset?.accounts, dataset?.categories, addTransaction, updateLoan]
+    [dataset?.accounts, resolveOrCreateLoanCategoryId, addTransaction, updateLoan]
   );
 
   const recordLoanPrepayment = useCallback(
@@ -1212,6 +1252,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       alsoLogExpense: boolean,
       options?: {
         accountId?: string;
+        categoryId?: string | null;
         occurredOn?: string;
         merchant?: string;
         paymentMethod?: string;
@@ -1227,12 +1268,12 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           loan.linked_account_id ||
           dataset?.accounts.find((a) => !a.is_archived && a.type === "bank")?.id ||
           dataset?.accounts.find((a) => !a.is_archived)?.id;
-        const fallbackCat = dataset?.categories.find((c) => c.type === "expense");
+        const loanCatId = options?.categoryId ?? (await resolveOrCreateLoanCategoryId());
         if (payAccountId) {
           await addTransaction({
             account_id: payAccountId,
             transfer_to_account_id: null,
-            category_id: fallbackCat?.id ?? null,
+            category_id: loanCatId,
             type: "expense",
             amount: cleanAmt,
             occurred_on: options?.occurredOn || getTodayISO(),
@@ -1250,7 +1291,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         is_closed: afterSummary.remainingPrincipal <= 0.5,
       });
     },
-    [dataset?.accounts, dataset?.categories, addTransaction, updateLoan]
+    [dataset?.accounts, resolveOrCreateLoanCategoryId, addTransaction, updateLoan]
   );
 
   const closeLoanFull = useCallback(
@@ -1260,6 +1301,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       alsoLogExpense: boolean,
       options?: {
         accountId?: string;
+        categoryId?: string | null;
         occurredOn?: string;
         merchant?: string;
         paymentMethod?: string;
@@ -1279,12 +1321,12 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           loan.linked_account_id ||
           dataset?.accounts.find((a) => !a.is_archived && a.type === "bank")?.id ||
           dataset?.accounts.find((a) => !a.is_archived)?.id;
-        const fallbackCat = dataset?.categories.find((c) => c.type === "expense");
+        const loanCatId = options?.categoryId ?? (await resolveOrCreateLoanCategoryId());
         if (payAccountId) {
           await addTransaction({
             account_id: payAccountId,
             transfer_to_account_id: null,
-            category_id: fallbackCat?.id ?? null,
+            category_id: loanCatId,
             type: "expense",
             amount: cleanPayoff,
             occurred_on: options?.occurredOn || getTodayISO(),
@@ -1304,7 +1346,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         is_closed: true,
       });
     },
-    [dataset?.accounts, dataset?.categories, addTransaction, updateLoan]
+    [dataset?.accounts, resolveOrCreateLoanCategoryId, addTransaction, updateLoan]
   );
 
   const accounts = dataset?.accounts ?? [];
